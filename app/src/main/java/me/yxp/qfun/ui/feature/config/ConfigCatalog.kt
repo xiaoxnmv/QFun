@@ -11,6 +11,7 @@ import me.yxp.qfun.hook.msg.ModifyPicSummary
 import me.yxp.qfun.hook.other.CrashDialog
 import me.yxp.qfun.hook.purify.AdBlock
 import me.yxp.qfun.hook.purify.DisableIceBreakWelcome
+import me.yxp.qfun.hook.purify.EmoticonPanelCustom
 import me.yxp.qfun.hook.purify.MessageMenuCustom
 import me.yxp.qfun.hook.purify.SettingMeDrawerCustom
 import me.yxp.qfun.hook.purify.ShortcutBarCustom
@@ -31,6 +32,7 @@ import me.yxp.qfun.ui.feature.config.pages.AdBlockConfigPage
 import me.yxp.qfun.ui.feature.config.pages.AutoKeepSparkConfigPage
 import me.yxp.qfun.ui.feature.config.pages.DndNotifyConfigPage
 import me.yxp.qfun.ui.feature.config.pages.EmoticonExportConfigPage
+import me.yxp.qfun.ui.feature.config.pages.EmoticonPanelConfigPage
 import me.yxp.qfun.ui.feature.config.pages.MessageMenuConfigPage
 import me.yxp.qfun.ui.feature.config.pages.RepeatMsgConfigPage
 import me.yxp.qfun.ui.feature.config.pages.ShowMsgTimeConfigPage
@@ -120,6 +122,16 @@ object ConfigCatalog {
                     currentConfig = MessageMenuCustom.config,
                     onSave = {
                         MessageMenuCustom.updateConfig(it)
+                        onClose()
+                    },
+                    onBack = onClose
+                )
+            },
+            Entry(EmoticonPanelCustom) { _, onClose ->
+                EmoticonPanelConfigPage(
+                    currentConfig = EmoticonPanelCustom.config,
+                    onSave = {
+                        EmoticonPanelCustom.updateConfig(it)
                         onClose()
                     },
                     onBack = onClose
