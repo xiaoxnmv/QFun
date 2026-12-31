@@ -65,7 +65,15 @@ fun CrashScreen(
         animationSpec = QFunMotion.fastTween(),
         label = "crashChevron"
     )
-    val stackShape = QFunTheme.shapes.input
+    val stackShape = QFunTheme.shapes.innerCard
+    val reportFileName = remember(payload.reportPath) { File(payload.reportPath).name }
+    val onCopyStack = remember(viewModel, context, payload.stackTrace) {
+        { viewModel.copyStackTrace(context, payload.stackTrace) }
+    }
+    val onCopyPath = remember(viewModel, context, payload.reportPath) {
+        { viewModel.copyReportPath(context, payload.reportPath) }
+    }
+    val dangerTint = if (colors.isDark) Color(0xFFFF6961) else colors.danger
 
     QFunBackdropContainer(
         content = {},
@@ -82,7 +90,7 @@ fun CrashScreen(
                     bottomBar = {
                         QFunButton(
                             text = "复制堆栈",
-                            onClick = { viewModel.copyStackTrace(context, payload.stackTrace) },
+                            onClick = onCopyStack,
                             style = QFunButtonStyle.Secondary,
                             modifier = Modifier.weight(1f)
                         )
@@ -102,14 +110,14 @@ fun CrashScreen(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(colors.danger.copy(alpha = if (colors.isDark) 0.22f else 0.14f)),
+                                .background(colors.danger.copy(alpha = if (colors.isDark) 0.22f else 0.12f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_logo_unchecked),
                                 contentDescription = null,
-                                tint = if (colors.isDark) Color(0xFFFF7A72) else colors.danger,
-                                modifier = Modifier.size(22.dp)
+                                tint = dangerTint,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         Spacer(modifier = Modifier.width(12.dp))
@@ -117,7 +125,7 @@ fun CrashScreen(
                             Text(
                                 text = payload.exceptionType,
                                 style = typography.titleMedium,
-                                color = if (colors.isDark) Color(0xFFFF7A72) else colors.danger,
+                                color = dangerTint,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -125,11 +133,7 @@ fun CrashScreen(
                             Text(
                                 text = "来源: ${payload.blamedModule}",
                                 style = typography.bodySmall,
-                                color = if (payload.blamedModule.contains("QFun")) {
-                                    if (colors.isDark) Color(0xFFFF7A72) else colors.danger
-                                } else {
-                                    colors.textSecondary
-                                }
+                                color = if (payload.blamedModule.contains("QFun")) dangerTint else colors.textSecondary
                             )
                         }
                     }
@@ -149,29 +153,30 @@ fun CrashScreen(
                     QFunDivider()
                     Spacer(modifier = Modifier.height(14.dp))
 
+                    val boxBg = if (colors.isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+                    val boxBorder = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(stackShape)
-                            .background(
-                                if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.045f)
-                            )
-                            .border(
-                                0.6.dp,
-                                if (colors.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f),
-                                stackShape
-                            )
+                            .background(boxBg)
+                            .border(0.5.dp, boxBorder, stackShape)
                             .qfunRowGleam()
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClick = { viewModel.copyReportPath(context, payload.reportPath) }
+                                onClick = onCopyPath
                             )
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 10.dp)
+                        ) {
                             Text(
                                 text = "日志文件",
                                 style = typography.labelSmall,
@@ -179,7 +184,7 @@ fun CrashScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = File(payload.reportPath).name,
+                                text = reportFileName,
                                 style = typography.bodyMedium,
                                 color = colors.textPrimary,
                                 maxLines = 1,
@@ -242,14 +247,8 @@ fun CrashScreen(
                                 .fillMaxWidth()
                                 .height(200.dp)
                                 .clip(stackShape)
-                                .background(
-                                    if (colors.isDark) Color.Black.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.52f)
-                                )
-                                .border(
-                                    0.6.dp,
-                                    if (colors.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f),
-                                    stackShape
-                                )
+                                .background(boxBg)
+                                .border(0.5.dp, boxBorder, stackShape)
                                 .verticalScroll(rememberScrollState())
                                 .padding(12.dp)
                         ) {

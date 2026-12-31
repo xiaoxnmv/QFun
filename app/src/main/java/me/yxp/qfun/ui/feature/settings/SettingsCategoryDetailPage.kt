@@ -1,7 +1,7 @@
 package me.yxp.qfun.ui.feature.settings
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,8 +21,7 @@ import me.yxp.qfun.ui.designsystem.components.chrome.QFunEmptyState
 import me.yxp.qfun.ui.designsystem.components.chrome.QFunLargeTitleHeader
 import me.yxp.qfun.ui.designsystem.components.chrome.rememberCollapseProgress
 import me.yxp.qfun.ui.designsystem.components.lists.GroupedFeatureRow
-import me.yxp.qfun.ui.designsystem.components.lists.QFunSection
-import me.yxp.qfun.ui.designsystem.components.primitives.QFunDivider
+import me.yxp.qfun.ui.designsystem.components.lists.iosGroupedItems
 import me.yxp.qfun.ui.designsystem.components.templates.QFunLargeTitleScaffold
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 import me.yxp.qfun.utils.ui.HighlightUtils
@@ -37,26 +36,32 @@ internal fun SettingsCategoryDetailPage(
     overlays: @Composable () -> Unit
 ) {
     val listState = rememberLazyListState()
-    val collapseProgress by rememberCollapseProgress(listState)
+    val collapseProgress = rememberCollapseProgress(listState)
+    val collapseProvider: () -> Float = remember(collapseProgress) { { collapseProgress.value } }
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val colors = QFunTheme.colors
 
-    val enabledCount = items.count { it.isEnabled }
+    val enabledCount = remember(items) { items.count { it.isEnabled } }
     val filteredItems = remember(items, searchQuery) {
-        items.filter { item ->
-            searchQuery.isBlank() ||
+        if (searchQuery.isBlank()) {
+            items
+        } else {
+            items.filter { item ->
                 item.name.contains(searchQuery, ignoreCase = true) ||
-                item.description.contains(searchQuery, ignoreCase = true)
+                    item.description.contains(searchQuery, ignoreCase = true)
+            }
         }
     }
 
-    val handleDetailBack: () -> Unit = {
-        if (isSearchExpanded || searchQuery.isNotEmpty()) {
-            isSearchExpanded = false
-            searchQuery = ""
-        } else {
-            onBack()
+    val handleDetailBack: () -> Unit = remember(onBack) {
+        {
+            if (isSearchExpanded || searchQuery.isNotEmpty()) {
+                isSearchExpanded = false
+                searchQuery = ""
+            } else {
+                onBack()
+            }
         }
     }
 
@@ -64,7 +69,7 @@ internal fun SettingsCategoryDetailPage(
 
     QFunLargeTitleScaffold(
         title = title,
-        collapseProgress = collapseProgress,
+        collapseProgressProvider = collapseProvider,
         showBackButton = true,
         onBackClick = handleDetailBack,
         searchQuery = searchQuery,
@@ -77,19 +82,19 @@ internal fun SettingsCategoryDetailPage(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(11.dp)
+            contentPadding = contentPadding
         ) {
-            item(key = "detail_large_title") {
+            item(key = "detail_large_title", contentType = "large_title") {
                 QFunLargeTitleHeader(
                     title = title,
                     badgeText = if (items.isNotEmpty()) "$enabledCount/${items.size}" else null,
-                    collapseProgress = collapseProgress
+                    collapseProgressProvider = collapseProvider
                 )
+                Spacer(modifier = Modifier.height(10.dp))
             }
 
             if (filteredItems.isEmpty()) {
-                item(key = "detail_empty") {
+                item(key = "detail_empty", contentType = "empty_state") {
                     QFunEmptyState(
                         iconRes = R.drawable.ic_search,
                         message = "没有匹配的功能",
@@ -99,34 +104,38 @@ internal fun SettingsCategoryDetailPage(
                     )
                 }
             } else {
-                item(key = "detail_group") {
-                    QFunSection {
-                        filteredItems.forEachIndexed { index, item ->
-                            if (index > 0) QFunDivider(startIndent = 16.dp)
-                            val titleText = if (searchQuery.isNotBlank()) {
-                                HighlightUtils.highlightText(item.name, searchQuery, colors.accent, colors.textPrimary)
-                            } else {
-                                AnnotatedString(item.name)
-                            }
-                            val subtitleText = item.description.takeIf { it.isNotEmpty() }?.let { desc ->
-                                if (searchQuery.isNotBlank()) {
-                                    HighlightUtils.highlightText(desc, searchQuery, colors.accent, colors.textSecondary)
-                                } else {
-                                    AnnotatedString(desc)
-                                }
-                            }
-                            GroupedFeatureRow(
-                                title = titleText,
-                                subtitle = subtitleText,
-                                isChecked = item.isEnabled,
-                                onCheckedChange = { onToggle(item.id, it) },
-                                isAvailable = item.isAvailable,
-                                isNeedRestart = item.isNeedRestart,
-                                isConfigurable = item.isConfigurable,
-                                onConfigClick = if (item.isConfigurable) { { onConfigClick(item.id) } } else null
-                            )
+                iosGroupedItems(
+                    items = filteredItems,
+                    key = { _, item -> "feature_${item.id}" },
+                    contentType = "feature_row",
+                    dividerStartIndent = 16.dp
+                ) { _, item, _ ->
+                    val titleText = remember(item.name, searchQuery, colors.accent, colors.textPrimary) {
+                        if (searchQuery.isNotBlank()) {
+                            HighlightUtils.highlightText(item.name, searchQuery, colors.accent, colors.textPrimary)
+                        } else {
+                            AnnotatedString(item.name)
                         }
                     }
+                    val subtitleText = remember(item.description, searchQuery, colors.accent, colors.textSecondary) {
+                        item.description.takeIf { it.isNotEmpty() }?.let { desc ->
+                            if (searchQuery.isNotBlank()) {
+                                HighlightUtils.highlightText(desc, searchQuery, colors.accent, colors.textSecondary)
+                            } else {
+                                AnnotatedString(desc)
+                            }
+                        }
+                    }
+                    GroupedFeatureRow(
+                        title = titleText,
+                        subtitle = subtitleText,
+                        isChecked = item.isEnabled,
+                        onCheckedChange = { onToggle(item.id, it) },
+                        isAvailable = item.isAvailable,
+                        isNeedRestart = item.isNeedRestart,
+                        isConfigurable = item.isConfigurable,
+                        onConfigClick = if (item.isConfigurable) { { onConfigClick(item.id) } } else null
+                    )
                 }
             }
         }

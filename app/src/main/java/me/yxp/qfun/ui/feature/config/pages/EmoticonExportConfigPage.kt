@@ -23,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,7 +36,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,6 +45,7 @@ import kotlinx.coroutines.withContext
 import me.yxp.qfun.conf.EmoticonExportConfig
 import me.yxp.qfun.hook.file.EmoticonExport
 import me.yxp.qfun.ui.designsystem.components.chrome.QFunLargeTitleHeader
+import me.yxp.qfun.ui.designsystem.components.chrome.rememberCollapseProgress
 import me.yxp.qfun.ui.designsystem.components.lists.ActionRow
 import me.yxp.qfun.ui.designsystem.components.lists.CheckmarkIcon
 import me.yxp.qfun.ui.designsystem.components.lists.QFunSection
@@ -78,15 +77,8 @@ fun EmoticonExportConfigPage(
     var reloadKey by remember { mutableIntStateOf(0) }
 
     val gridState = rememberLazyGridState()
-    val thresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
-    val collapseProgress by remember(gridState, thresholdPx) {
-        derivedStateOf {
-            when {
-                gridState.firstVisibleItemIndex > 0 -> 1f
-                else -> (gridState.firstVisibleItemScrollOffset / thresholdPx).coerceIn(0f, 1f)
-            }
-        }
-    }
+    val collapseProgress = rememberCollapseProgress(gridState)
+    val collapseProvider: () -> Float = remember(collapseProgress) { { collapseProgress.value } }
 
     LaunchedEffect(reloadKey) {
         loading = true
@@ -107,7 +99,7 @@ fun EmoticonExportConfigPage(
 
     QFunLargeTitleScaffold(
         title = "导出收藏表情",
-        collapseProgress = collapseProgress,
+        collapseProgressProvider = collapseProvider,
         showBackButton = true,
         onBackClick = onBack,
         topBarActions = {
@@ -128,18 +120,20 @@ fun EmoticonExportConfigPage(
         ) {
             item(
                 span = { GridItemSpan(maxLineSpan) },
-                key = "emoticon_large_title"
+                key = "emoticon_large_title",
+                contentType = "large_title"
             ) {
                 QFunLargeTitleHeader(
                     title = "导出收藏表情",
                     badgeText = if (loading) null else "${emoticons.size}",
-                    collapseProgress = collapseProgress
+                    collapseProgressProvider = collapseProvider
                 )
             }
 
             item(
                 span = { GridItemSpan(maxLineSpan) },
-                key = "emoticon_actions"
+                key = "emoticon_actions",
+                contentType = "actions_section"
             ) {
                 QFunSection(
                     title = "导出",
@@ -174,12 +168,13 @@ fun EmoticonExportConfigPage(
 
             item(
                 span = { GridItemSpan(maxLineSpan) },
-                key = "emoticon_grid_header"
+                key = "emoticon_grid_header",
+                contentType = "grid_header"
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 2.dp),
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -187,10 +182,9 @@ fun EmoticonExportConfigPage(
                         text = "收藏表情（点图选择）",
                         style = QFunTheme.typography.labelMedium.copy(
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.2.sp
+                            fontWeight = FontWeight.Normal
                         ),
-                        color = colors.textPrimary.copy(alpha = 0.80f)
+                        color = colors.textSecondary
                     )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -214,7 +208,8 @@ fun EmoticonExportConfigPage(
             when {
                 loading -> item(
                     span = { GridItemSpan(maxLineSpan) },
-                    key = "emoticon_loading"
+                    key = "emoticon_loading",
+                    contentType = "loading_state"
                 ) {
                     QFunCard(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -236,21 +231,24 @@ fun EmoticonExportConfigPage(
 
                 error != null -> item(
                     span = { GridItemSpan(maxLineSpan) },
-                    key = "emoticon_error"
+                    key = "emoticon_error",
+                    contentType = "status_message"
                 ) {
                     StatusCardMessage("读取失败：$error")
                 }
 
                 emoticons.isEmpty() -> item(
                     span = { GridItemSpan(maxLineSpan) },
-                    key = "emoticon_empty"
+                    key = "emoticon_empty",
+                    contentType = "status_message"
                 ) {
                     StatusCardMessage("收藏夹里没有自定义表情")
                 }
 
                 else -> itemsIndexed(
                     items = emoticons,
-                    key = { index, item -> "${EmoticonExport.idOf(item)}_$index" }
+                    key = { index, item -> "${EmoticonExport.idOf(item)}_$index" },
+                    contentType = { _, _ -> "emoticon_cell" }
                 ) { _, item ->
                     val id = EmoticonExport.idOf(item)
                     EmoticonCell(
@@ -303,9 +301,9 @@ private fun EmoticonCell(
         label = "emoticonCellBorder"
     )
     val bgColor = when {
-        isSelected -> colors.accent.copy(alpha = if (colors.isDark) 0.18f else 0.10f)
-        colors.isDark -> Color.White.copy(alpha = 0.08f)
-        else -> Color.White.copy(alpha = 0.48f)
+        isSelected -> colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.12f)
+        colors.isDark -> Color(0xFF1C1C1E)
+        else -> Color.White
     }
 
     Box(

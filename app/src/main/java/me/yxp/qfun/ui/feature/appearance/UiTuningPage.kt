@@ -19,12 +19,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,8 +53,11 @@ import me.yxp.qfun.ui.designsystem.theme.UiMotionSpeed
 import me.yxp.qfun.ui.designsystem.theme.UiStyleConfig
 import kotlin.math.roundToInt
 
+private val CORNER_STYLE_LABELS = UiCornerStyle.entries.map { it.label }
+private val MOTION_SPEED_LABELS = UiMotionSpeed.entries.map { it.label }
+
 /**
- * Secondary UI tuning screen unifying Liquid Glass degradation/optical parameters,
+ * Secondary UI tuning screen unifying optical parameters (for floating chrome & host overlays),
  * corner curvature/scale, accent palette, and motion tempo.
  */
 @Composable
@@ -65,8 +67,9 @@ fun UiTuningPage(
     onBack: () -> Unit,
     overlays: @Composable () -> Unit = {}
 ) {
-    val scrollState = rememberScrollState()
-    val collapseProgress by rememberCollapseProgress(scrollState)
+    val listState = rememberLazyListState()
+    val collapseProgress = rememberCollapseProgress(listState)
+    val collapseProvider: () -> Float = remember(collapseProgress) { { collapseProgress.value } }
     val colors = QFunTheme.colors
     val typography = QFunTheme.typography
     val haptic = LocalHapticFeedback.current
@@ -75,7 +78,7 @@ fun UiTuningPage(
 
     QFunLargeTitleScaffold(
         title = "界面调校",
-        collapseProgress = collapseProgress,
+        collapseProgressProvider = collapseProvider,
         showBackButton = true,
         onBackClick = onBack,
         topBarActions = {
@@ -92,164 +95,172 @@ fun UiTuningPage(
         },
         overlays = { overlays() }
     ) { contentPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(contentPadding),
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            QFunLargeTitleHeader(
-                title = "界面调校",
-                collapseProgress = collapseProgress
-            )
-
-            QFunSection(title = "玻璃材质") {
-                SwitchRow(
-                    title = "液态玻璃效果",
-                    description = if (!hardwareSupported) "当前系统版本不支持，已自动降级" else null,
-                    checked = hardwareSupported && styleConfig.liquidGlassEnabled,
-                    enabled = hardwareSupported,
-                    onCheckedChange = { enabled ->
-                        onStyleConfigChange(styleConfig.copy(liquidGlassEnabled = enabled))
-                    }
+            item(key = "tuning_title", contentType = "large_title") {
+                QFunLargeTitleHeader(
+                    title = "界面调校",
+                    collapseProgressProvider = collapseProvider
                 )
+            }
 
-                AnimatedVisibility(
-                    visible = glassTier.usesBackdropCapture,
-                    enter = expandVertically(QFunMotion.standardTween()) + fadeIn(QFunMotion.fastTween()),
-                    exit = shrinkVertically(QFunMotion.fastTween()) + fadeOut(QFunMotion.fastTween())
+            item(key = "tuning_glass", contentType = "tuning_section") {
+                QFunSection(
+                    title = "玻璃材质",
+                    footer = "光学效果作用于宿主浮层弹窗与动态背景；列表卡片始终使用零离屏原生渲染以保持 120Hz 顺滑。"
                 ) {
-                    Column {
-                        QFunDivider(startIndent = 16.dp)
-                        TuningSliderRow(
-                            title = "模糊强度",
-                            value = styleConfig.blurScale,
-                            valueRange = 0f..2f,
-                            stepSize = 0.05f,
-                            defaultValue = 1f,
-                            valueText = "${(styleConfig.blurScale * 100).roundToInt()}%",
-                            onValueChange = { onStyleConfigChange(styleConfig.copy(blurScale = it)) }
-                        )
-                        QFunDivider(startIndent = 16.dp)
-                        TuningSliderRow(
-                            title = "通透浓度",
-                            value = styleConfig.tintScale,
-                            valueRange = 0.5f..1.6f,
-                            stepSize = 0.05f,
-                            defaultValue = 1f,
-                            valueText = "${(styleConfig.tintScale * 100).roundToInt()}%",
-                            onValueChange = { onStyleConfigChange(styleConfig.copy(tintScale = it)) }
-                        )
-                        if (glassTier.usesOpticalRefraction) {
+                    SwitchRow(
+                        title = "液态玻璃效果",
+                        description = if (!hardwareSupported) "当前系统版本不支持，已自动降级" else null,
+                        checked = hardwareSupported && styleConfig.liquidGlassEnabled,
+                        enabled = hardwareSupported,
+                        onCheckedChange = { enabled ->
+                            onStyleConfigChange(styleConfig.copy(liquidGlassEnabled = enabled))
+                        }
+                    )
+
+                    AnimatedVisibility(
+                        visible = glassTier.usesBackdropCapture,
+                        enter = expandVertically(QFunMotion.standardTween()) + fadeIn(QFunMotion.fastTween()),
+                        exit = shrinkVertically(QFunMotion.fastTween()) + fadeOut(QFunMotion.fastTween())
+                    ) {
+                        Column {
                             QFunDivider(startIndent = 16.dp)
                             TuningSliderRow(
-                                title = "折射强度",
-                                value = styleConfig.refractionScale,
-                                valueRange = 0f..1.5f,
+                                title = "模糊强度",
+                                value = styleConfig.blurScale,
+                                valueRange = 0f..2f,
                                 stepSize = 0.05f,
                                 defaultValue = 1f,
-                                valueText = "${(styleConfig.refractionScale * 100).roundToInt()}%",
-                                onValueChange = { onStyleConfigChange(styleConfig.copy(refractionScale = it)) }
+                                valueText = "${(styleConfig.blurScale * 100).roundToInt()}%",
+                                onValueChange = { onStyleConfigChange(styleConfig.copy(blurScale = it)) }
                             )
+                            QFunDivider(startIndent = 16.dp)
+                            TuningSliderRow(
+                                title = "通透浓度",
+                                value = styleConfig.tintScale,
+                                valueRange = 0.5f..1.6f,
+                                stepSize = 0.05f,
+                                defaultValue = 1f,
+                                valueText = "${(styleConfig.tintScale * 100).roundToInt()}%",
+                                onValueChange = { onStyleConfigChange(styleConfig.copy(tintScale = it)) }
+                            )
+                            if (glassTier.usesOpticalRefraction) {
+                                QFunDivider(startIndent = 16.dp)
+                                TuningSliderRow(
+                                    title = "折射强度",
+                                    value = styleConfig.refractionScale,
+                                    valueRange = 0f..1.5f,
+                                    stepSize = 0.05f,
+                                    defaultValue = 1f,
+                                    valueText = "${(styleConfig.refractionScale * 100).roundToInt()}%",
+                                    onValueChange = { onStyleConfigChange(styleConfig.copy(refractionScale = it)) }
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            QFunSection(title = "形状与色彩") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Text(
-                        text = "圆角风格",
-                        style = typography.titleSmall,
-                        color = colors.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    QFunSegmentedControl(
-                        options = UiCornerStyle.entries.map { it.label },
-                        selectedIndex = styleConfig.cornerStyle.ordinal,
-                        embedded = true,
-                        onSelected = { idx ->
-                            onStyleConfigChange(styleConfig.copy(cornerStyle = UiCornerStyle.entries[idx]))
-                        }
-                    )
-                }
-
-                QFunDivider(startIndent = 16.dp)
-
-                TuningSliderRow(
-                    title = "圆角大小",
-                    value = styleConfig.cornerScale,
-                    valueRange = 0.6f..1.25f,
-                    stepSize = 0.05f,
-                    defaultValue = 1f,
-                    valueText = "${(styleConfig.cornerScale * 100).roundToInt()}%",
-                    onValueChange = { onStyleConfigChange(styleConfig.copy(cornerScale = it)) }
-                )
-
-                QFunDivider(startIndent = 16.dp)
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Text(
-                        text = "强调色",
-                        style = typography.titleSmall,
-                        color = colors.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+            item(key = "tuning_shape_color", contentType = "tuning_section") {
+                QFunSection(title = "形状与色彩") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
-                        UiAccentPreset.entries.forEach { preset ->
-                            val swatchColor = if (colors.isDark) preset.darkColor else preset.lightColor
-                            val selected = preset == styleConfig.accentPreset
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .border(
-                                        width = if (selected) 2.dp else 0.dp,
-                                        color = if (selected) swatchColor else Color.Transparent,
-                                        shape = CircleShape
-                                    )
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = {
-                                            if (!selected) {
-                                                QFunHaptics.tick(haptic)
-                                                onStyleConfigChange(styleConfig.copy(accentPreset = preset))
+                        Text(
+                            text = "圆角风格",
+                            style = typography.titleSmall,
+                            color = colors.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        QFunSegmentedControl(
+                            options = CORNER_STYLE_LABELS,
+                            selectedIndex = styleConfig.cornerStyle.ordinal,
+                            embedded = true,
+                            onSelected = { idx ->
+                                onStyleConfigChange(styleConfig.copy(cornerStyle = UiCornerStyle.entries[idx]))
+                            }
+                        )
+                    }
+
+                    QFunDivider(startIndent = 16.dp)
+
+                    TuningSliderRow(
+                        title = "圆角大小",
+                        value = styleConfig.cornerScale,
+                        valueRange = 0.6f..1.25f,
+                        stepSize = 0.05f,
+                        defaultValue = 1f,
+                        valueText = "${(styleConfig.cornerScale * 100).roundToInt()}%",
+                        onValueChange = { onStyleConfigChange(styleConfig.copy(cornerScale = it)) }
+                    )
+
+                    QFunDivider(startIndent = 16.dp)
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = "强调色",
+                            style = typography.titleSmall,
+                            color = colors.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            UiAccentPreset.entries.forEach { preset ->
+                                val swatchColor = if (colors.isDark) preset.darkColor else preset.lightColor
+                                val selected = preset == styleConfig.accentPreset
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .border(
+                                            width = if (selected) 2.dp else 0.dp,
+                                            color = if (selected) swatchColor else Color.Transparent,
+                                            shape = CircleShape
+                                        )
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = {
+                                                if (!selected) {
+                                                    QFunHaptics.tick(haptic)
+                                                    onStyleConfigChange(styleConfig.copy(accentPreset = preset))
+                                                }
                                             }
-                                        }
-                                    )
-                                    .padding(4.dp)
-                                    .clip(CircleShape)
-                                    .background(swatchColor)
-                                    .border(
-                                        width = 0.6.dp,
-                                        color = if (colors.isDark) {
-                                            Color.White.copy(alpha = 0.24f)
-                                        } else {
-                                            Color.Black.copy(alpha = 0.12f)
-                                        },
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (selected) {
-                                    CheckmarkIcon(
-                                        tint = Color.White,
-                                        modifier = Modifier.size(12.dp)
-                                    )
+                                        )
+                                        .padding(4.dp)
+                                        .clip(CircleShape)
+                                        .background(swatchColor)
+                                        .border(
+                                            width = 0.5.dp,
+                                            color = if (colors.isDark) {
+                                                Color.White.copy(alpha = 0.20f)
+                                            } else {
+                                                Color.Black.copy(alpha = 0.10f)
+                                            },
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (selected) {
+                                        CheckmarkIcon(
+                                            tint = Color.White,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -257,26 +268,28 @@ fun UiTuningPage(
                 }
             }
 
-            QFunSection(title = "动效") {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Text(
-                        text = "动画节奏",
-                        style = typography.titleSmall,
-                        color = colors.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    QFunSegmentedControl(
-                        options = UiMotionSpeed.entries.map { it.label },
-                        selectedIndex = styleConfig.motionSpeed.ordinal,
-                        embedded = true,
-                        onSelected = { idx ->
-                            onStyleConfigChange(styleConfig.copy(motionSpeed = UiMotionSpeed.entries[idx]))
-                        }
-                    )
+            item(key = "tuning_motion", contentType = "tuning_section") {
+                QFunSection(title = "动效") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        Text(
+                            text = "动画节奏",
+                            style = typography.titleSmall,
+                            color = colors.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        QFunSegmentedControl(
+                            options = MOTION_SPEED_LABELS,
+                            selectedIndex = styleConfig.motionSpeed.ordinal,
+                            embedded = true,
+                            onSelected = { idx ->
+                                onStyleConfigChange(styleConfig.copy(motionSpeed = UiMotionSpeed.entries[idx]))
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -298,7 +311,7 @@ private fun TuningSliderRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 16.dp, vertical = 11.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

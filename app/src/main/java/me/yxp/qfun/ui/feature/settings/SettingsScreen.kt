@@ -6,7 +6,10 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -31,7 +33,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -45,11 +46,10 @@ import me.yxp.qfun.ui.designsystem.components.chrome.QFunLargeTitleHeader
 import me.yxp.qfun.ui.designsystem.components.chrome.rememberCollapseProgress
 import me.yxp.qfun.ui.designsystem.components.lists.ChevronRightIcon
 import me.yxp.qfun.ui.designsystem.components.lists.GroupedFeatureRow
-import me.yxp.qfun.ui.designsystem.components.lists.QFunSection
-import me.yxp.qfun.ui.designsystem.components.primitives.QFunCard
+import me.yxp.qfun.ui.designsystem.components.lists.QFunSectionHeader
+import me.yxp.qfun.ui.designsystem.components.lists.iosGroupedItems
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunCompactButton
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunCountPill
-import me.yxp.qfun.ui.designsystem.components.primitives.QFunDivider
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunSquircleBadge
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunStatusCard
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunTone
@@ -58,6 +58,7 @@ import me.yxp.qfun.ui.designsystem.components.templates.QFunLargeTitleScaffold
 import me.yxp.qfun.ui.designsystem.theme.QFunColors
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 import me.yxp.qfun.ui.designsystem.theme.UiStyleConfig
+import me.yxp.qfun.ui.designsystem.theme.qfunRowGleam
 import me.yxp.qfun.ui.feature.appearance.UiTuningPage
 import me.yxp.qfun.ui.feature.config.ConfigCatalog
 import me.yxp.qfun.ui.feature.config.ConfigHostActions
@@ -90,28 +91,33 @@ fun SettingsScreen(
     val navigator = rememberQFunNavigator<SettingsRoute>(SettingsRoute.Categories)
     val categoryListState = rememberLazyListState()
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
-    val configActions = ConfigHostActions(
-        onPickRepeatIcon = onPickRepeatIcon,
-        onResetRepeatIcon = {
-            RepeatMsg.resetIcon()
-            viewModel.notifyRepeatIconChanged()
-        },
-        repeatIconVersion = viewModel.repeatIconVersion
-    )
+    val repeatIconVersion = viewModel.repeatIconVersion
+    val configActions = remember(onPickRepeatIcon, repeatIconVersion, viewModel) {
+        ConfigHostActions(
+            onPickRepeatIcon = onPickRepeatIcon,
+            onResetRepeatIcon = {
+                RepeatMsg.resetIcon()
+                viewModel.notifyRepeatIconChanged()
+            },
+            repeatIconVersion = repeatIconVersion
+        )
+    }
 
-    val handleBack: () -> Unit = {
-        when {
-            viewModel.activeOverlay != null -> viewModel.dismissOverlay()
-            (isSearchExpanded || viewModel.searchQuery.isNotEmpty()) && navigator.current == SettingsRoute.Categories -> {
-                isSearchExpanded = false
-                viewModel.searchQuery = ""
+    val handleBack: () -> Unit = remember(navigator, viewModel, onFinish) {
+        {
+            when {
+                viewModel.activeOverlay != null -> viewModel.dismissOverlay()
+                (isSearchExpanded || viewModel.searchQuery.isNotEmpty()) && navigator.current == SettingsRoute.Categories -> {
+                    isSearchExpanded = false
+                    viewModel.searchQuery = ""
+                }
+                navigator.canPop -> {
+                    navigator.pop()
+                    viewModel.refreshCategories()
+                }
+                viewModel.isRestartRequired -> viewModel.showRestartPrompt()
+                else -> onFinish()
             }
-            navigator.canPop -> {
-                navigator.pop()
-                viewModel.refreshCategories()
-            }
-            viewModel.isRestartRequired -> viewModel.showRestartPrompt()
-            else -> onFinish()
         }
     }
 
@@ -128,6 +134,14 @@ fun SettingsScreen(
             onFinishWithoutRestart = onFinish,
             onConfirmRestart = onConfirmRestart
         )
+    }
+
+    val openConfigCallback: (String) -> Unit = remember(viewModel, navigator) {
+        { id ->
+            viewModel.openFunctionConfig(id) { key ->
+                navigator.navigate(SettingsRoute.ConfigPage(key))
+            }
+        }
     }
 
     QFunNavHost(
@@ -193,11 +207,7 @@ fun SettingsScreen(
                     onOpenTools = { navigator.navigate(SettingsRoute.Tools) },
                     onCategoryClick = { navigator.navigate(SettingsRoute.CategoryDetail(it.name)) },
                     onToggle = viewModel::toggleFunction,
-                    onConfigClick = { id ->
-                        viewModel.openFunctionConfig(id) { key ->
-                            navigator.navigate(SettingsRoute.ConfigPage(key))
-                        }
-                    },
+                    onConfigClick = openConfigCallback,
                     onConfirmRestart = onConfirmRestart,
                     overlays = renderOverlays
                 )
@@ -210,11 +220,7 @@ fun SettingsScreen(
                     items = category?.items.orEmpty(),
                     onBack = handleBack,
                     onToggle = viewModel::toggleFunction,
-                    onConfigClick = { id ->
-                        viewModel.openFunctionConfig(id) { key ->
-                            navigator.navigate(SettingsRoute.ConfigPage(key))
-                        }
-                    },
+                    onConfigClick = openConfigCallback,
                     overlays = renderOverlays
                 )
             }
@@ -223,11 +229,9 @@ fun SettingsScreen(
 }
 
 /**
- * Shared stateless production layout for Settings home:
- * - Large Title with enabled/total count badge
- * - Conditional restart banner (only when restart is required)
- * - Separated full-width Liquid Glass category cards
- * - Hidden click-to-pop-out search and Tools button in top bar
+ * Authentic iOS Settings overview screen:
+ * - 34sp Bold Large Title collapsing smoothly into 44dp centered NavBar without recomposition.
+ * - Seamless Inset Grouped category card with vibrant filled squircle badges and lazy recycling.
  */
 @Composable
 fun SettingsOverviewAndCategoriesScreen(
@@ -247,7 +251,8 @@ fun SettingsOverviewAndCategoriesScreen(
     onConfirmRestart: () -> Unit,
     overlays: @Composable () -> Unit = {}
 ) {
-    val collapseProgress by rememberCollapseProgress(listState)
+    val collapseProgress = rememberCollapseProgress(listState)
+    val collapseProvider: () -> Float = remember(collapseProgress) { { collapseProgress.value } }
     val colors = QFunTheme.colors
     val typography = QFunTheme.typography
     val isSearching = searchQuery.isNotBlank()
@@ -257,7 +262,7 @@ fun SettingsOverviewAndCategoriesScreen(
 
     QFunLargeTitleScaffold(
         title = "QFun",
-        collapseProgress = collapseProgress,
+        collapseProgressProvider = collapseProvider,
         showBackButton = true,
         onBackClick = onBack,
         searchQuery = searchQuery,
@@ -270,7 +275,7 @@ fun SettingsOverviewAndCategoriesScreen(
                 Icon(
                     painter = painterResource(R.drawable.ic_settings_gear),
                     contentDescription = "工具与偏好",
-                    tint = colors.textPrimary,
+                    tint = colors.accentContent,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -280,43 +285,46 @@ fun SettingsOverviewAndCategoriesScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = contentPadding
         ) {
-            item(key = "large_title") {
+            item(key = "large_title", contentType = "large_title") {
                 QFunLargeTitleHeader(
                     title = "QFun",
                     badgeText = if (totalAll > 0) "$totalOn/$totalAll" else null,
-                    collapseProgress = collapseProgress
+                    collapseProgressProvider = collapseProvider
                 )
+                Spacer(modifier = Modifier.height(10.dp))
             }
 
             if (isRestartRequired) {
-                item(key = "restart_banner") {
+                item(key = "restart_banner", contentType = "restart_banner") {
                     AnimatedVisibility(
                         visible = true,
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut()
                     ) {
-                        QFunStatusCard(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "有配置需重启宿主生效",
-                                    style = typography.labelLarge,
-                                    color = colors.textPrimary
-                                )
-                                QFunCompactButton(
-                                    text = "立即重启",
-                                    onClick = onConfirmRestart,
-                                    tone = QFunTone.Accent
-                                )
+                        Column {
+                            QFunStatusCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "有配置需重启宿主生效",
+                                        style = typography.labelLarge,
+                                        color = colors.textPrimary
+                                    )
+                                    QFunCompactButton(
+                                        text = "立即重启",
+                                        onClick = onConfirmRestart,
+                                        tone = QFunTone.Accent
+                                    )
+                                }
                             }
+                            Spacer(modifier = Modifier.height(18.dp))
                         }
                     }
                 }
@@ -331,14 +339,18 @@ fun SettingsOverviewAndCategoriesScreen(
                     onConfigClick = onConfigClick
                 )
             } else {
-                items(
+                item(key = "cat_header", contentType = "section_header") {
+                    QFunSectionHeader(title = "功能分类")
+                }
+                iosGroupedItems(
                     items = categories,
-                    key = { "cat_${it.name}" }
-                ) { category ->
-                    CategoryListCard(
+                    key = { _, it -> "cat_${it.name}" },
+                    contentType = "category_row",
+                    dividerStartIndent = 60.dp
+                ) { _, category, _ ->
+                    CategoryListRow(
                         category = category,
-                        onClick = { onCategoryClick(category) },
-                        modifier = Modifier.fillMaxWidth()
+                        onClick = { onCategoryClick(category) }
                     )
                 }
             }
@@ -354,7 +366,7 @@ private fun LazyListScope.settingsSearchResultsItems(
     onConfigClick: (String) -> Unit
 ) {
     if (results.isEmpty()) {
-        item(key = "search_empty") {
+        item(key = "search_empty", contentType = "empty_state") {
             QFunEmptyState(
                 iconRes = R.drawable.ic_search,
                 message = "未找到相关功能",
@@ -364,94 +376,94 @@ private fun LazyListScope.settingsSearchResultsItems(
             )
         }
     } else {
-        item(key = "search_results_group") {
-            QFunSection(
+        item(key = "search_results_header", contentType = "section_header") {
+            QFunSectionHeader(
                 title = "搜索结果",
                 trailingHeader = { QFunCountPill("${results.size}", active = true) }
-            ) {
-                results.forEachIndexed { index, (item, categoryName) ->
-                    if (index > 0) QFunDivider(startIndent = 16.dp)
-                    val hTitle = HighlightUtils.highlightText(
-                        text = item.name,
-                        query = query,
-                        highlightColor = colors.accent,
-                        baseColor = colors.textPrimary
-                    )
-                    val hDesc = HighlightUtils.highlightText(
-                        text = "$categoryName · ${item.description}",
-                        query = query,
-                        highlightColor = colors.accent,
-                        baseColor = colors.textSecondary
-                    )
-                    GroupedFeatureRow(
-                        title = hTitle,
-                        subtitle = hDesc,
-                        isChecked = item.isEnabled,
-                        onCheckedChange = { onToggle(item.id, it) },
-                        isAvailable = item.isAvailable,
-                        isNeedRestart = item.isNeedRestart,
-                        isConfigurable = item.isConfigurable,
-                        onConfigClick = if (item.isConfigurable) {
-                            { onConfigClick(item.id) }
-                        } else {
-                            null
-                        }
-                    )
-                }
+            )
+        }
+        iosGroupedItems(
+            items = results,
+            key = { _, (item, cat) -> "sr_${cat}_${item.id}" },
+            contentType = "search_feature_row",
+            dividerStartIndent = 16.dp
+        ) { _, (item, categoryName), _ ->
+            val hTitle = remember(item.name, query, colors.accent, colors.textPrimary) {
+                HighlightUtils.highlightText(
+                    text = item.name,
+                    query = query,
+                    highlightColor = colors.accent,
+                    baseColor = colors.textPrimary
+                )
             }
+            val hDesc = remember(categoryName, item.description, query, colors.accent, colors.textSecondary) {
+                HighlightUtils.highlightText(
+                    text = "$categoryName · ${item.description}",
+                    query = query,
+                    highlightColor = colors.accent,
+                    baseColor = colors.textSecondary
+                )
+            }
+            GroupedFeatureRow(
+                title = hTitle,
+                subtitle = hDesc,
+                isChecked = item.isEnabled,
+                onCheckedChange = { onToggle(item.id, it) },
+                isAvailable = item.isAvailable,
+                isNeedRestart = item.isNeedRestart,
+                isConfigurable = item.isConfigurable,
+                onConfigClick = if (item.isConfigurable) {
+                    { onConfigClick(item.id) }
+                } else {
+                    null
+                }
+            )
         }
     }
 }
 
 @Composable
-private fun CategoryListCard(
+private fun CategoryListRow(
     category: CategoryUi,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
     val colors = QFunTheme.colors
-    val isDark = colors.isDark
-    val enabledCount = category.items.count { it.isEnabled }
+    val enabledCount = remember(category.items) { category.items.count { it.isEnabled } }
     val totalCount = category.items.size
-    val countColor = when {
-        enabledCount > 0 -> colors.accentContent
-        else -> colors.textTertiary
-    }
+    val countColor = if (enabledCount > 0) colors.accentContent else colors.textTertiary
 
-    QFunCard(
-        modifier = modifier.heightIn(min = 64.dp),
-        shape = QFunTheme.shapes.card,
-        onClick = onClick
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .qfunRowGleam()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 15.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            QFunSquircleBadge(
-                glyph = badgeGlyphForCategory(category.name),
-                size = 34.dp
-            )
-            Spacer(modifier = Modifier.width(14.dp))
-            Text(
-                text = category.name,
-                style = QFunTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "$enabledCount/$totalCount",
-                style = QFunTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontFeatureSettings = "tnum"
-                ),
-                color = countColor
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            ChevronRightIcon(tint = colors.textTertiary)
-        }
+        QFunSquircleBadge(
+            glyph = badgeGlyphForCategory(category.name),
+            size = 30.dp
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = category.name,
+            style = QFunTheme.typography.titleSmall.copy(fontWeight = FontWeight.Normal),
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "$enabledCount/$totalCount",
+            style = QFunTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            color = countColor
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        ChevronRightIcon()
     }
 }

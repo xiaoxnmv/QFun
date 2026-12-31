@@ -2,7 +2,6 @@ package me.yxp.qfun.ui.designsystem.components.primitives
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -11,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -46,25 +44,26 @@ enum class QFunBadgeGlyph {
 }
 
 /**
- * Neutral monochrome frosted squircle icon badge backed by unified 24dp linear vectors.
- * Automatically adapts to light/dark themes through [QFunTheme.colors] and corner settings.
+ * Authentic iOS Settings filled rounded-rectangle icon badge (continuous squircle + crisp white glyph).
  */
 @Composable
 fun QFunSquircleBadge(
     glyph: QFunBadgeGlyph,
     modifier: Modifier = Modifier,
-    size: Dp = 30.dp
+    size: Dp = 30.dp,
+    tint: Color? = null
 ) {
+    val resolvedTint = tint ?: badgeColorFor(glyph)
     QFunDrawableBadge(
         iconRes = iconResForGlyph(glyph),
         modifier = modifier,
-        size = size
+        size = size,
+        tint = resolvedTint
     )
 }
 
 /**
- * Neutral monochrome frosted squircle badge wrapping a vector drawable resource.
- * Pass [tint] only when an explicit semantic status accent is required.
+ * Authentic iOS Settings filled squircle badge wrapping a white linear vector drawable.
  */
 @Composable
 fun QFunDrawableBadge(
@@ -74,42 +73,21 @@ fun QFunDrawableBadge(
     tint: Color? = null
 ) {
     val colors = QFunTheme.colors
-    val isDark = colors.isDark
-    val shape = QFunTheme.shapes.scaled(size * 0.265f)
-
-    val bgColor = if (tint != null) {
-        tint.copy(alpha = if (isDark) 0.18f else 0.11f)
-    } else if (isDark) {
-        Color.White.copy(alpha = 0.09f)
-    } else {
-        Color(0xFF0A1224).copy(alpha = 0.055f)
-    }
-    val rimColor = if (tint != null) {
-        tint.copy(alpha = if (isDark) 0.28f else 0.18f)
-    } else if (isDark) {
-        Color.White.copy(alpha = 0.13f)
-    } else {
-        Color(0xFF0A1224).copy(alpha = 0.07f)
-    }
-    val glyphTint = when {
-        tint != null && isDark -> lerp(tint, Color.White, 0.28f)
-        tint != null -> tint
-        else -> colors.textPrimary.copy(alpha = if (isDark) 0.92f else 0.86f)
-    }
+    val shape = QFunTheme.shapes.scaled(size * 0.24f)
+    val bgColor = tint ?: defaultBadgeColorForRes(iconRes, colors.isDark)
 
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(bgColor)
-            .border(0.55.dp, rimColor, shape),
+            .background(bgColor),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = glyphTint,
-            modifier = Modifier.size(size * 0.56f)
+            tint = Color.White,
+            modifier = Modifier.size(size * 0.60f)
         )
     }
 }
@@ -124,6 +102,45 @@ fun badgeGlyphForCategory(category: String): QFunBadgeGlyph = when {
     category.contains("社交") -> QFunBadgeGlyph.Social
     category.contains("界面") -> QFunBadgeGlyph.Ui
     else -> QFunBadgeGlyph.Other
+}
+
+private fun badgeColorFor(glyph: QFunBadgeGlyph): Color = when (glyph) {
+    QFunBadgeGlyph.Chat -> Color(0xFF007AFF)
+    QFunBadgeGlyph.Message -> Color(0xFF34C759)
+    QFunBadgeGlyph.Group -> Color(0xFF5856D6)
+    QFunBadgeGlyph.Purify -> Color(0xFF32ADE6)
+    QFunBadgeGlyph.File -> Color(0xFFFF9500)
+    QFunBadgeGlyph.Device -> Color(0xFF8E8E93)
+    QFunBadgeGlyph.Social -> Color(0xFFFF2D55)
+    QFunBadgeGlyph.Ui -> Color(0xFFAF52DE)
+    QFunBadgeGlyph.Other -> Color(0xFF636366)
+    QFunBadgeGlyph.Palette -> Color(0xFFAF52DE)
+    QFunBadgeGlyph.Import -> Color(0xFF007AFF)
+    QFunBadgeGlyph.Export -> Color(0xFF30B0C7)
+    QFunBadgeGlyph.Dex -> Color(0xFFFF9500)
+    QFunBadgeGlyph.Log -> Color(0xFF007AFF)
+    QFunBadgeGlyph.Heart -> Color(0xFFFF2D55)
+    QFunBadgeGlyph.Script -> Color(0xFF00C7BE)
+    QFunBadgeGlyph.Floating -> Color(0xFF5856D6)
+    QFunBadgeGlyph.Docs -> Color(0xFF007AFF)
+    QFunBadgeGlyph.StorageMedia -> Color(0xFF007AFF)
+    QFunBadgeGlyph.StorageDecor -> Color(0xFFAF52DE)
+    QFunBadgeGlyph.StorageFeed -> Color(0xFFFF9500)
+    QFunBadgeGlyph.StorageWeb -> Color(0xFF00C7BE)
+    QFunBadgeGlyph.StorageSystem -> Color(0xFF8E8E93)
+    QFunBadgeGlyph.LauncherIcon -> Color(0xFF007AFF)
+}
+
+private fun defaultBadgeColorForRes(@DrawableRes iconRes: Int, isDark: Boolean): Color = when (iconRes) {
+    R.drawable.ic_logo_telegram -> Color(0xFF229ED9)
+    R.drawable.ic_logo_github -> if (isDark) Color(0xFF3A3A3C) else Color(0xFF24292F)
+    R.drawable.ic_logo_qq -> Color(0xFF12B7F5)
+    R.drawable.ic_file_export -> Color(0xFF007AFF)
+    R.drawable.ic_file_import -> Color(0xFF34C759)
+    R.drawable.ic_dex_refresh -> Color(0xFFFF9500)
+    R.drawable.ic_script_entry -> Color(0xFF00C7BE)
+    R.drawable.ic_glyph_docs -> Color(0xFF5856D6)
+    else -> if (isDark) Color(0xFF48484A) else Color(0xFF8E8E93)
 }
 
 @DrawableRes

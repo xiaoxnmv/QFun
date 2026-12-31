@@ -63,6 +63,8 @@ internal enum class MuteDurationUnit(
         get() = MAX_MUTE_SECONDS / secondsMultiplier
 }
 
+private val MUTE_UNIT_LABELS = MuteDurationUnit.entries.map { it.shortLabel }
+
 internal const val MAX_MUTE_SECONDS = 30L * 86400L
 private val MAX_MUTE_INPUT_DIGITS = MAX_MUTE_SECONDS.toString().length
 
@@ -75,11 +77,11 @@ internal fun computeMuteSeconds(amountText: String, unit: MuteDurationUnit): Lon
 
 @Composable
 private fun neutralRecessedFill(): Color =
-    if (QFunTheme.colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.045f)
+    if (QFunTheme.colors.isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
 
 @Composable
 private fun neutralRecessedBorder(): Color =
-    if (QFunTheme.colors.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+    if (QFunTheme.colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
 
 @Composable
 internal fun SingleChoiceDialogBody(
@@ -117,7 +119,7 @@ internal fun SingleChoiceDialogBody(
                                     .qfunSpatialPress(enabled = true, pressedScale = 0.96f, shape = buttonShape)
                                     .clip(buttonShape)
                                     .background(fill)
-                                    .border(0.6.dp, border, buttonShape)
+                                    .border(0.5.dp, border, buttonShape)
                                     .clickable(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
@@ -148,7 +150,7 @@ internal fun SingleChoiceDialogBody(
                     .fillMaxWidth()
                     .clip(groupShape)
                     .background(fill)
-                    .border(0.6.dp, border, groupShape)
+                    .border(0.5.dp, border, groupShape)
             ) {
                 options.forEachIndexed { index, item ->
                     if (index > 0) QFunDivider(startIndent = 16.dp)
@@ -162,7 +164,7 @@ internal fun SingleChoiceDialogBody(
                                 indication = null,
                                 onClick = { onSelect(index) }
                             )
-                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -172,7 +174,7 @@ internal fun SingleChoiceDialogBody(
                             color = colors.textPrimary,
                             modifier = Modifier.weight(1f)
                         )
-                        ChevronRightIcon(tint = colors.textTertiary)
+                        ChevronRightIcon()
                     }
                 }
             }
@@ -293,7 +295,7 @@ internal fun MuteDurationDialogBody(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
             QFunSegmentedControl(
-                options = MuteDurationUnit.entries.map { it.shortLabel },
+                options = MUTE_UNIT_LABELS,
                 selectedIndex = unitIdx,
                 onSelected = { unitIdx = it }
             )
@@ -359,7 +361,11 @@ internal fun MultiTextEditDialogBody(
                     .heightIn(max = 320.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                itemsIndexed(initialItems) { index, original ->
+                itemsIndexed(
+                    items = initialItems,
+                    key = { index, _ -> "multi_item_$index" },
+                    contentType = { _, _ -> "multi_text_field" }
+                ) { index, original ->
                     QFunTextField(
                         value = values[index],
                         onValueChange = { values[index] = it },
@@ -395,7 +401,7 @@ internal fun ProgressDialogBody(
         label = "dexKitProgress"
     )
     val percent = (rawFraction * 100f).toInt().coerceIn(0, 100)
-    val trackColor = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
+    val trackColor = if (colors.isDark) Color(0x3D767680) else Color(0x1F767680)
 
     QFunDialogSurface(title = title) {
         if (hasDeterminateProgress) {
@@ -459,15 +465,14 @@ internal fun ProgressDialogBody(
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                QFunSpinner(size = 24.dp, strokeWidth = 2.6.dp)
+                QFunSpinner(size = 22.dp, strokeWidth = 2.4.dp, color = colors.textSecondary)
                 Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = message,
-                        style = typography.bodyMedium,
-                        color = colors.textSecondary
-                    )
-                }
+                Text(
+                    text = message,
+                    style = typography.bodyMedium,
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

@@ -2,7 +2,6 @@ package me.yxp.qfun.ui.designsystem.theme
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.TweenSpec
@@ -14,14 +13,15 @@ import kotlin.math.roundToInt
 
 object QFunMotion {
     const val Fast = 150
-    const val Standard = 240
-    const val Emphasized = 320
+    const val Standard = 250
+    const val Emphasized = 340
 
     @Volatile
     var durationScale: Float = 1.0f
 
-    val SilkEasing: Easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
-    val StandardEasing: Easing = FastOutSlowInEasing
+    // Authentic iOS UIKit / CoreAnimation deceleration curve
+    val SilkEasing: Easing = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1.0f)
+    val StandardEasing: Easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 
     private fun scaledMillis(base: Int): Int =
         if (durationScale <= 0f) 0 else (base * durationScale).roundToInt().coerceAtLeast(16)
@@ -47,8 +47,21 @@ object QFunMotion {
         tween(
             durationMillis = scaledMillis(Emphasized),
             delayMillis = scaledDelay(delayMillis),
-            easing = SilkEasing
+            easing = StandardEasing
         )
+
+    fun <T> iosSpring(
+        dampingRatio: Float = 0.82f,
+        stiffness: Float = 420f
+    ): FiniteAnimationSpec<T> =
+        if (durationScale <= 0f) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = dampingRatio,
+                stiffness = stiffness / durationScale.coerceIn(0.5f, 1.5f)
+            )
+        }
 
     fun sizeSpring(): FiniteAnimationSpec<IntSize> =
         if (durationScale <= 0f) {

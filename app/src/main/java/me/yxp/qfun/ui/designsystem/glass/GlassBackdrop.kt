@@ -1,6 +1,5 @@
 package me.yxp.qfun.ui.designsystem.glass
 
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -27,14 +25,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import me.yxp.qfun.R
-import me.yxp.qfun.ui.designsystem.theme.QFunMotion
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
+import me.yxp.qfun.ui.designsystem.theme.UiMotionSpeed
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -55,16 +51,22 @@ data class QFunBackdropConfig(
 val LocalQFunBackdropConfig = staticCompositionLocalOf { QFunBackdropConfig() }
 
 /**
- * Screen-level Backdrop sampled strictly by Layer 2 overlay chrome (floating TopBar, BottomTabs,
- * FABs, and in-window GlassDialog/GlassBottomSheet). Combines ambient Layer 0 + content Layer 1.
- * Intentionally null inside [QFunBackdropContainer]'s content layer so cyclic self-sampling
- * is structurally impossible.
+ * True when the screen renders on the clean authentic iOS System Grouped canvas
+ * (#F2F2F7 light / #000000 dark). False when rendering over Aurora or a custom photo.
+ */
+val LocalIsGroupedCanvas = staticCompositionLocalOf { true }
+
+/**
+ * Screen-level Backdrop sampled strictly by Layer 2 overlay chrome (floating bars,
+ * and in-window or host GlassDialog/GlassBottomSheet).
+ * Defaults to null on scrolling pages when [QFunBackdropContainer.captureContentBackdrop]
+ * is false so 120Hz scrolling incurs zero full-screen offscreen layer recapture.
  */
 val LocalQFunBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 /**
- * Living luminous wallpaper / aurora layer behind page content,
- * sampled by all spatial glass cards & panels.
+ * Optional ambient Layer 0 backdrop when user selects Aurora or Custom wallpaper with
+ * backdrop capture enabled. Null on the default solid iOS System Grouped canvas.
  */
 val LocalAmbientBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
@@ -72,31 +74,39 @@ val LocalAmbientBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 fun QFunBackdropContainer(
     modifier: Modifier = Modifier,
     ambientBackground: Boolean = true,
+    captureContentBackdrop: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
     overlay: @Composable BoxScope.() -> Unit = {}
 ) {
     val colors = QFunTheme.colors
+    val style = QFunTheme.style
     val config = LocalQFunBackdropConfig.current
     val capability = GlassCapability.current
-    val useBackdropLayers = capability.usesBackdropCapture
-    val effectiveStyle = if (config.style == QFunBackdropStyle.CUSTOM && config.customImage == null) {
-        QFunBackdropStyle.WALLPAPER
-    } else {
-        config.style
+
+    val effectiveStyle = when {
+        !ambientBackground -> QFunBackdropStyle.WALLPAPER
+        config.style == QFunBackdropStyle.CUSTOM && config.customImage == null -> QFunBackdropStyle.WALLPAPER
+        else -> config.style
+    }
+    val isGroupedCanvas = effectiveStyle == QFunBackdropStyle.WALLPAPER
+    val useAmbientCapture = !isGroupedCanvas && capability.usesBackdropCapture && captureContentBackdrop
+    val useContentCapture = captureContentBackdrop && capability.usesBackdropCapture
+
+    val ambientBackdrop = if (useAmbientCapture) rememberLayerBackdrop() else null
+    val contentBackdrop = if (useContentCapture) rememberLayerBackdrop() else null
+    val overlayBackdrop = when {
+        ambientBackdrop != null && contentBackdrop != null -> rememberCombinedBackdrop(ambientBackdrop, contentBackdrop)
+        contentBackdrop != null -> contentBackdrop
+        ambientBackdrop != null -> ambientBackdrop
+        else -> null
     }
 
-    val ambientBackdrop = if (useBackdropLayers) rememberLayerBackdrop() else null
-    val contentBackdrop = if (useBackdropLayers) rememberLayerBackdrop() else null
-    val overlayBackdrop = if (ambientBackdrop != null && contentBackdrop != null) {
-        rememberCombinedBackdrop(ambientBackdrop, contentBackdrop)
-    } else {
-        null
-    }
-
-    // Only animate phase when Aurora mode is actively displayed AND glass rendering is enabled.
-    val phase = if (useBackdropLayers && ambientBackground && effectiveStyle == QFunBackdropStyle.AURORA) {
+    // Never run infinite animations on the default iOS grouped canvas or when motion is off.
+    val animateAurora = effectiveStyle == QFunBackdropStyle.AURORA &&
+        style.motionSpeed != UiMotionSpeed.Off
+    val phase = if (animateAurora) {
         val transition = rememberInfiniteTransition(label = "spatialAurora")
-        val animated by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
@@ -104,8 +114,7 @@ fun QFunBackdropContainer(
                 repeatMode = RepeatMode.Restart
             ),
             label = "auroraPhase"
-        )
-        animated
+        ).value
     } else {
         0f
     }
@@ -117,54 +126,50 @@ fun QFunBackdropContainer(
     }
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Layer 0: Default liquid-glass wallpaper, custom user photo, or living aurora canvas
-        when {
-            !ambientBackground -> {
+        // Layer 0: Clean authentic iOS System Grouped canvas by default (zero bitmap/shader cost)
+        when (effectiveStyle) {
+            QFunBackdropStyle.WALLPAPER -> {
                 Box(
-                    modifier = ambientLayerModifier
-                        .drawBehind {
-                            if (size.minDimension <= 0f) return@drawBehind
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(colors.canvasTop, colors.canvas, colors.canvasBottom)
-                                )
-                            )
-                        }
+                    modifier = ambientLayerModifier.drawBehind {
+                        drawRect(color = colors.canvas)
+                    }
                 )
             }
 
-            effectiveStyle == QFunBackdropStyle.AURORA -> {
+            QFunBackdropStyle.AURORA -> {
+                val baseTop = if (colors.isDark) Color(0xFF070C1B) else Color(0xFFD5E4FA)
+                val baseMid = if (colors.isDark) Color(0xFF0A0F22) else Color(0xFFE2E0FA)
+                val baseBot = if (colors.isDark) Color(0xFF050A16) else Color(0xFFD0EEF6)
                 Box(
-                    modifier = ambientLayerModifier
-                        .drawBehind {
-                            if (size.minDimension <= 0f) return@drawBehind
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(colors.canvasTop, colors.canvas, colors.canvasBottom)
-                                )
+                    modifier = ambientLayerModifier.drawBehind {
+                        if (size.minDimension <= 0f) return@drawBehind
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(baseTop, baseMid, baseBot)
                             )
-                            drawSpatialAtmosphere(
-                                phase = phase,
-                                topOrb = colors.canvasAccentTop,
-                                midOrb = colors.canvasAccentMid,
-                                bottomOrb = colors.canvasAccentBottom,
-                                warmOrb = colors.canvasAccentWarm,
-                                isDark = colors.isDark
-                            )
-                        }
+                        )
+                        drawSpatialAtmosphere(
+                            phase = phase,
+                            topOrb = colors.canvasAccentTop,
+                            midOrb = colors.canvasAccentMid,
+                            bottomOrb = colors.canvasAccentBottom,
+                            warmOrb = colors.canvasAccentWarm,
+                            isDark = colors.isDark
+                        )
+                    }
                 )
             }
 
-            else -> {
+            QFunBackdropStyle.CUSTOM -> {
                 Box(modifier = ambientLayerModifier) {
-                    if (effectiveStyle == QFunBackdropStyle.CUSTOM && config.customImage != null) {
+                    val image = config.customImage
+                    if (image != null) {
                         Image(
-                            bitmap = config.customImage,
+                            bitmap = image,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
-                        // Adaptive readability veil over arbitrary user photos
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -174,56 +179,18 @@ fun QFunBackdropContainer(
                                         brush = if (colors.isDark) {
                                             Brush.verticalGradient(
                                                 colors = listOf(
-                                                    Color(0xFF0A0A0E).copy(alpha = 0.44f),
-                                                    Color(0xFF0A0A0E).copy(alpha = 0.28f),
-                                                    Color(0xFF0A0A0E).copy(alpha = 0.36f)
+                                                    Color(0xFF000000).copy(alpha = 0.50f),
+                                                    Color(0xFF000000).copy(alpha = 0.34f),
+                                                    Color(0xFF000000).copy(alpha = 0.42f)
                                                 )
                                             )
                                         } else {
                                             Brush.verticalGradient(
                                                 colors = listOf(
-                                                    Color(0xFFF6F8FC).copy(alpha = 0.26f),
-                                                    Color(0xFFF6F8FC).copy(alpha = 0.14f),
-                                                    Color(0xFFF6F8FC).copy(alpha = 0.20f)
+                                                    Color(0xFFF2F2F7).copy(alpha = 0.36f),
+                                                    Color(0xFFF2F2F7).copy(alpha = 0.22f),
+                                                    Color(0xFFF2F2F7).copy(alpha = 0.30f)
                                                 )
-                                            )
-                                        }
-                                    )
-                                }
-                        )
-                    } else {
-                        Crossfade(
-                            targetState = colors.isDark,
-                            animationSpec = QFunMotion.emphasizedTween(),
-                            label = "wallpaperTheme"
-                        ) { dark ->
-                            Image(
-                                painter = painterResource(
-                                    if (dark) R.drawable.bg_liquid_dark else R.drawable.bg_liquid_light
-                                ),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        // Light top veil keeps status bar and Large Title crisp without muting central ribbons
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .drawBehind {
-                                    if (size.minDimension <= 0f) return@drawBehind
-                                    drawRect(
-                                        brush = if (colors.isDark) {
-                                            Brush.verticalGradient(
-                                                0f to Color(0xFF06080E).copy(alpha = 0.16f),
-                                                0.16f to Color.Transparent,
-                                                1f to Color.Transparent
-                                            )
-                                        } else {
-                                            Brush.verticalGradient(
-                                                0f to Color(0xFFF6F8FC).copy(alpha = 0.10f),
-                                                0.14f to Color.Transparent,
-                                                1f to Color.Transparent
                                             )
                                         }
                                     )
@@ -234,14 +201,15 @@ fun QFunBackdropContainer(
             }
         }
 
-        // Layer 1: Scrollable page content captured into contentBackdrop when glass is enabled.
-        // LocalQFunBackdrop is explicitly null here so no child can ever self-sample contentBackdrop.
+        // Layer 1: Scrollable page content.
+        // Zero offscreen layerBackdrop capture by default for 120Hz silky scrolling.
         val contentLayerModifier = if (contentBackdrop != null) {
             Modifier.fillMaxSize().layerBackdrop(contentBackdrop)
         } else {
             Modifier.fillMaxSize()
         }
         CompositionLocalProvider(
+            LocalIsGroupedCanvas provides isGroupedCanvas,
             LocalAmbientBackdrop provides ambientBackdrop,
             LocalQFunBackdrop provides null
         ) {
@@ -250,8 +218,9 @@ fun QFunBackdropContainer(
             }
         }
 
-        // Layer 2: Floating glass chrome & in-window spatial overlays refracting BOTH Layer 0 and Layer 1.
+        // Layer 2: Fixed navigation chrome, floating tab bar, FABs, and overlays.
         CompositionLocalProvider(
+            LocalIsGroupedCanvas provides isGroupedCanvas,
             LocalAmbientBackdrop provides ambientBackdrop,
             LocalQFunBackdrop provides overlayBackdrop
         ) {
@@ -274,15 +243,12 @@ private fun DrawScope.drawSpatialAtmosphere(
     if (maxDim <= 0f || w <= 0f || h <= 0f) return
 
     val r1 = maxDim * 0.48f
-    val c1 = Offset(
-        x = w * (0.24f + 0.12f * cos(phase)),
-        y = h * (0.14f + 0.06f * sin(phase))
-    )
+    val c1 = Offset(w * (0.24f + 0.10f * cos(phase)), h * (0.14f + 0.05f * sin(phase)))
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                topOrb.copy(alpha = if (isDark) 0.62f else 0.56f),
-                topOrb.copy(alpha = if (isDark) 0.18f else 0.14f),
+                topOrb.copy(alpha = if (isDark) 0.56f else 0.46f),
+                topOrb.copy(alpha = if (isDark) 0.16f else 0.12f),
                 Color.Transparent
             ),
             center = c1,
@@ -293,15 +259,12 @@ private fun DrawScope.drawSpatialAtmosphere(
     )
 
     val r2 = maxDim * 0.44f
-    val c2 = Offset(
-        x = w * (0.78f + 0.10f * sin(phase * 0.85f)),
-        y = h * (0.44f + 0.08f * cos(phase * 0.85f))
-    )
+    val c2 = Offset(w * (0.78f + 0.08f * sin(phase * 0.85f)), h * (0.44f + 0.06f * cos(phase * 0.85f)))
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                midOrb.copy(alpha = if (isDark) 0.54f else 0.50f),
-                midOrb.copy(alpha = if (isDark) 0.16f else 0.12f),
+                midOrb.copy(alpha = if (isDark) 0.48f else 0.42f),
+                midOrb.copy(alpha = if (isDark) 0.14f else 0.10f),
                 Color.Transparent
             ),
             center = c2,
@@ -312,15 +275,12 @@ private fun DrawScope.drawSpatialAtmosphere(
     )
 
     val r3 = maxDim * 0.46f
-    val c3 = Offset(
-        x = w * (0.26f + 0.14f * sin(phase + 1.5f)),
-        y = h * (0.78f + 0.06f * cos(phase + 1.5f))
-    )
+    val c3 = Offset(w * (0.26f + 0.12f * sin(phase + 1.5f)), h * (0.78f + 0.05f * cos(phase + 1.5f)))
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                bottomOrb.copy(alpha = if (isDark) 0.50f else 0.48f),
-                bottomOrb.copy(alpha = if (isDark) 0.14f else 0.12f),
+                bottomOrb.copy(alpha = if (isDark) 0.44f else 0.40f),
+                bottomOrb.copy(alpha = if (isDark) 0.12f else 0.10f),
                 Color.Transparent
             ),
             center = c3,
@@ -331,16 +291,10 @@ private fun DrawScope.drawSpatialAtmosphere(
     )
 
     val r4 = maxDim * 0.34f
-    val c4 = Offset(
-        x = w * (0.76f + 0.08f * cos(phase + 2.4f)),
-        y = h * (0.18f + 0.07f * sin(phase + 2.4f))
-    )
+    val c4 = Offset(w * (0.76f + 0.07f * cos(phase + 2.4f)), h * (0.18f + 0.06f * sin(phase + 2.4f)))
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(
-                warmOrb.copy(alpha = if (isDark) 0.28f else 0.24f),
-                Color.Transparent
-            ),
+            colors = listOf(warmOrb.copy(alpha = if (isDark) 0.24f else 0.20f), Color.Transparent),
             center = c4,
             radius = r4
         ),
@@ -348,9 +302,8 @@ private fun DrawScope.drawSpatialAtmosphere(
         center = c4
     )
 
-    val driftY1 = h * 0.035f * sin(phase)
-    val driftY2 = h * 0.04f * cos(phase * 0.9f + 1.2f)
-
+    val driftY1 = h * 0.03f * sin(phase)
+    val driftY2 = h * 0.035f * cos(phase * 0.9f + 1.2f)
     val primaryRibbon = Path().apply {
         moveTo(-w * 0.18f, h * 0.32f + driftY1)
         cubicTo(
@@ -364,36 +317,13 @@ private fun DrawScope.drawSpatialAtmosphere(
         brush = Brush.linearGradient(
             colors = listOf(
                 topOrb.copy(alpha = 0f),
-                (if (isDark) Color(0xFF70C2FF) else Color.White).copy(alpha = if (isDark) 0.26f else 0.36f),
-                midOrb.copy(alpha = if (isDark) 0.28f else 0.34f),
+                (if (isDark) Color(0xFF70C2FF) else Color.White).copy(alpha = if (isDark) 0.22f else 0.30f),
+                midOrb.copy(alpha = if (isDark) 0.24f else 0.28f),
                 bottomOrb.copy(alpha = 0f)
             ),
             start = Offset(0f, h * 0.2f),
             end = Offset(w, h * 0.55f)
         ),
-        style = Stroke(width = w * 0.11f, cap = StrokeCap.Round)
-    )
-
-    val secondaryRibbon = Path().apply {
-        moveTo(-w * 0.12f, h * 0.72f - driftY2)
-        cubicTo(
-            w * 0.30f, h * 0.88f + driftY1,
-            w * 0.66f, h * 0.42f - driftY2,
-            w * 1.16f, h * 0.66f + driftY2
-        )
-    }
-    drawPath(
-        path = secondaryRibbon,
-        brush = Brush.linearGradient(
-            colors = listOf(
-                bottomOrb.copy(alpha = 0f),
-                (if (isDark) Color(0xFF8BECE2) else Color.White).copy(alpha = if (isDark) 0.34f else 0.42f),
-                warmOrb.copy(alpha = if (isDark) 0.22f else 0.26f),
-                topOrb.copy(alpha = 0f)
-            ),
-            start = Offset(0f, h * 0.78f),
-            end = Offset(w, h * 0.52f)
-        ),
-        style = Stroke(width = w * 0.045f, cap = StrokeCap.Round)
+        style = Stroke(width = w * 0.10f, cap = StrokeCap.Round)
     )
 }

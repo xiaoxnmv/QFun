@@ -7,8 +7,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -36,11 +34,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import com.kyant.shapes.RoundedRectangle
 import kotlinx.coroutines.launch
 import me.yxp.qfun.ui.designsystem.theme.QFunHaptics
 import me.yxp.qfun.ui.designsystem.theme.QFunMotion
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
-import com.kyant.shapes.RoundedRectangle
 
 enum class NavDirection {
     Push,
@@ -49,7 +47,7 @@ enum class NavDirection {
 }
 
 /**
- * Lightweight, zero-dependency type-safe back-stack navigator with VisionOS spatial depth
+ * Lightweight type-safe back-stack navigator with authentic iOS push/pop parallax
  * transitions and interactive left-edge swipe-back gesture.
  */
 @Stable
@@ -127,14 +125,13 @@ fun <R : Any> QFunNavHost(
         val widthPx = with(density) { maxWidth.toPx().coerceAtLeast(1f) }
         val popThresholdPx = widthPx * 0.28f
         val swipeFraction = (dragOffsetPx.value / widthPx).coerceIn(0f, 1f)
-        val cornerRadius = (28f * swipeFraction).dp
+        val cornerRadius = (20f * swipeFraction).dp
 
-        // Dynamic dark dimming backdrop visible behind the dragged screen
         if (swipeFraction > 0.005f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.24f * (1f - swipeFraction)))
+                    .background(Color.Black.copy(alpha = 0.20f * (1f - swipeFraction)))
             )
         }
 
@@ -144,9 +141,6 @@ fun <R : Any> QFunNavHost(
                 .fillMaxSize()
                 .graphicsLayer {
                     translationX = dragOffsetPx.value
-                    val scale = 1f - 0.045f * swipeFraction
-                    scaleX = scale
-                    scaleY = scale
                 }
                 .then(
                     if (cornerRadius > 0.dp) {
@@ -158,40 +152,24 @@ fun <R : Any> QFunNavHost(
             transitionSpec = {
                 when (navigator.lastDirection) {
                     NavDirection.Push -> ContentTransform(
-                        targetContentEnter = slideInHorizontally(QFunMotion.emphasizedTween()) { it } +
-                            scaleIn(
-                                initialScale = 0.96f,
-                                animationSpec = QFunMotion.emphasizedTween()
-                            ) +
-                            fadeIn(QFunMotion.fastTween()),
+                        targetContentEnter = slideInHorizontally(QFunMotion.emphasizedTween()) { it },
                         initialContentExit = slideOutHorizontally(QFunMotion.emphasizedTween()) {
-                            -(it * 0.20f).toInt()
-                        } +
-                            scaleOut(
-                                targetScale = 0.94f,
-                                animationSpec = QFunMotion.emphasizedTween()
-                            ) +
-                            fadeOut(
-                                animationSpec = QFunMotion.standardTween(),
-                                targetAlpha = 0.5f
-                            ),
+                            -(it * 0.28f).toInt()
+                        } + fadeOut(
+                            animationSpec = QFunMotion.emphasizedTween(),
+                            targetAlpha = 0.85f
+                        ),
                         targetContentZIndex = 1f
                     )
 
                     NavDirection.Pop -> ContentTransform(
                         targetContentEnter = slideInHorizontally(QFunMotion.emphasizedTween()) {
-                            -(it * 0.20f).toInt()
-                        } +
-                            scaleIn(
-                                initialScale = 0.94f,
-                                animationSpec = QFunMotion.emphasizedTween()
-                            ) +
-                            fadeIn(
-                                animationSpec = QFunMotion.standardTween(),
-                                initialAlpha = 0.5f
-                            ),
-                        initialContentExit = slideOutHorizontally(QFunMotion.emphasizedTween()) { it } +
-                            fadeOut(QFunMotion.fastTween()),
+                            -(it * 0.28f).toInt()
+                        } + fadeIn(
+                            animationSpec = QFunMotion.emphasizedTween(),
+                            initialAlpha = 0.85f
+                        ),
+                        initialContentExit = slideOutHorizontally(QFunMotion.emphasizedTween()) { it },
                         targetContentZIndex = 0f
                     )
 
@@ -205,7 +183,6 @@ fun <R : Any> QFunNavHost(
             content(route)
         }
 
-        // Left-edge interactive swipe-back strip when navigation stack can pop
         if (enableEdgeSwipeBack && navigator.canPop) {
             Box(
                 modifier = Modifier
@@ -232,7 +209,7 @@ fun <R : Any> QFunNavHost(
                                     scope.launch {
                                         dragOffsetPx.animateTo(
                                             0f,
-                                            spring(dampingRatio = 0.72f, stiffness = 460f)
+                                            spring(dampingRatio = 0.82f, stiffness = 460f)
                                         )
                                     }
                                 }
@@ -241,7 +218,7 @@ fun <R : Any> QFunNavHost(
                                 scope.launch {
                                     dragOffsetPx.animateTo(
                                         0f,
-                                        spring(dampingRatio = 0.72f, stiffness = 460f)
+                                        spring(dampingRatio = 0.82f, stiffness = 460f)
                                     )
                                 }
                             }

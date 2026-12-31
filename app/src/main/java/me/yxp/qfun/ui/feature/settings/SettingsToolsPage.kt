@@ -9,17 +9,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -39,8 +36,8 @@ import me.yxp.qfun.ui.designsystem.components.templates.QFunLargeTitleScaffold
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 
 /**
- * Scalable secondary iOS screen featuring a 3-column Quick Action Bento grid, appearance gallery,
- * and community/about section—replacing cramped top-right overflow menus permanently.
+ * Secondary iOS tools & preferences screen with 3-column quick-action cards,
+ * appearance gallery, and Inset Grouped about section.
  */
 @Composable
 fun SettingsToolsPage(
@@ -63,103 +60,104 @@ fun SettingsToolsPage(
     onBack: () -> Unit,
     overlays: @Composable () -> Unit
 ) {
-    val scrollState = rememberScrollState()
-    val collapseProgress by rememberCollapseProgress(scrollState)
+    val listState = rememberLazyListState()
+    val collapseProgress = rememberCollapseProgress(listState)
+    val collapseProvider: () -> Float = remember(collapseProgress) { { collapseProgress.value } }
 
     QFunLargeTitleScaffold(
         title = "工具与偏好",
-        collapseProgress = collapseProgress,
+        collapseProgressProvider = collapseProvider,
         showBackButton = true,
         onBackClick = onBack,
         overlays = { overlays() }
     ) { contentPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(contentPadding),
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            QFunLargeTitleHeader(
-                title = "工具与偏好",
-                collapseProgress = collapseProgress
-            )
-
-            // Scalable 3-column Quick Action Bento grid
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                ToolQuickBentoTile(
-                    title = "导出配置",
-                    iconRes = R.drawable.ic_file_export,
-                    onClick = onExportConfig,
-                    modifier = Modifier.weight(1f)
-                )
-                ToolQuickBentoTile(
-                    title = "导入配置",
-                    iconRes = R.drawable.ic_file_import,
-                    onClick = onImportConfig,
-                    modifier = Modifier.weight(1f)
-                )
-                ToolQuickBentoTile(
-                    title = "重建 Dex",
-                    iconRes = R.drawable.ic_dex_refresh,
-                    onClick = onDexRefind,
-                    modifier = Modifier.weight(1f)
+            item(key = "tools_title", contentType = "large_title") {
+                QFunLargeTitleHeader(
+                    title = "工具与偏好",
+                    collapseProgressProvider = collapseProvider
                 )
             }
 
-            QFunAppearanceSection(
-                themeMode = themeMode,
-                autoThemeLabel = "跟随宿主",
-                onThemeModeSelect = onThemeModeSelect,
-                backgroundMode = backgroundMode,
-                customBgPreview = customBgPreview,
-                onBackgroundModeSelect = onBackgroundModeSelect,
-                onPickCustomBackground = onPickCustomBackground,
-                onOpenUiTuning = onOpenUiTuning
-            )
+            item(key = "tools_quick_grid", contentType = "quick_grid") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    ToolQuickBentoTile(
+                        title = "导出配置",
+                        iconRes = R.drawable.ic_file_export,
+                        onClick = onExportConfig,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ToolQuickBentoTile(
+                        title = "导入配置",
+                        iconRes = R.drawable.ic_file_import,
+                        onClick = onImportConfig,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ToolQuickBentoTile(
+                        title = "重建 Dex",
+                        iconRes = R.drawable.ic_dex_refresh,
+                        onClick = onDexRefind,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
 
-            QFunSection(
-                title = "关于",
-                footer = versionInfo
-            ) {
-                ActionRow(
-                    title = "更新日志",
-                    leadingContent = { QFunSquircleBadge(QFunBadgeGlyph.Log) },
-                    onClick = onUpdateLogClick
+            item(key = "tools_appearance", contentType = "appearance_section") {
+                QFunAppearanceSection(
+                    themeMode = themeMode,
+                    autoThemeLabel = "跟随宿主",
+                    onThemeModeSelect = onThemeModeSelect,
+                    backgroundMode = backgroundMode,
+                    customBgPreview = customBgPreview,
+                    onBackgroundModeSelect = onBackgroundModeSelect,
+                    onPickCustomBackground = onPickCustomBackground,
+                    onOpenUiTuning = onOpenUiTuning
                 )
-                QFunDivider(startIndent = 58.dp)
-                ActionRow(
-                    title = "GitHub 仓库",
-                    leadingContent = {
-                        QFunDrawableBadge(R.drawable.ic_logo_github)
-                    },
-                    onClick = onGithubClick
-                )
-                QFunDivider(startIndent = 58.dp)
-                ActionRow(
-                    title = "Telegram 频道",
-                    leadingContent = {
-                        QFunDrawableBadge(R.drawable.ic_logo_telegram)
-                    },
-                    onClick = onTelegramClick
-                )
-                QFunDivider(startIndent = 58.dp)
-                ActionRow(
-                    title = "QQ 交流群",
-                    leadingContent = {
-                        QFunDrawableBadge(R.drawable.ic_logo_qq)
-                    },
-                    onClick = onGroupClick
-                )
-                QFunDivider(startIndent = 58.dp)
-                ActionRow(
-                    title = "支持作者",
-                    leadingContent = { QFunSquircleBadge(QFunBadgeGlyph.Heart) },
-                    onClick = onDonateClick
-                )
+            }
+
+            item(key = "tools_about", contentType = "grouped_section") {
+                QFunSection(
+                    title = "关于",
+                    footer = versionInfo
+                ) {
+                    ActionRow(
+                        title = "更新日志",
+                        leadingContent = { QFunSquircleBadge(QFunBadgeGlyph.Log) },
+                        onClick = onUpdateLogClick
+                    )
+                    QFunDivider(startIndent = 60.dp)
+                    ActionRow(
+                        title = "GitHub 仓库",
+                        leadingContent = { QFunDrawableBadge(R.drawable.ic_logo_github) },
+                        onClick = onGithubClick
+                    )
+                    QFunDivider(startIndent = 60.dp)
+                    ActionRow(
+                        title = "Telegram 频道",
+                        leadingContent = { QFunDrawableBadge(R.drawable.ic_logo_telegram) },
+                        onClick = onTelegramClick
+                    )
+                    QFunDivider(startIndent = 60.dp)
+                    ActionRow(
+                        title = "QQ 交流群",
+                        leadingContent = { QFunDrawableBadge(R.drawable.ic_logo_qq) },
+                        onClick = onGroupClick
+                    )
+                    QFunDivider(startIndent = 60.dp)
+                    ActionRow(
+                        title = "支持作者",
+                        leadingContent = { QFunSquircleBadge(QFunBadgeGlyph.Heart) },
+                        onClick = onDonateClick
+                    )
+                }
             }
         }
     }
@@ -173,7 +171,7 @@ private fun ToolQuickBentoTile(
     modifier: Modifier = Modifier
 ) {
     QFunCard(
-        modifier = modifier.height(82.dp),
+        modifier = modifier.height(86.dp),
         shape = QFunTheme.shapes.card,
         onClick = onClick
     ) {
@@ -184,12 +182,7 @@ private fun ToolQuickBentoTile(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = QFunTheme.colors.textPrimary,
-                modifier = Modifier.size(22.dp)
-            )
+            QFunDrawableBadge(iconRes = iconRes, size = 32.dp)
             Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = title,

@@ -87,8 +87,8 @@ fun ShowMsgTimeConfigPage(
     }
 
     val bubbleShape = QFunTheme.shapes.uneven(16.dp, 16.dp, 6.dp, 16.dp)
-    val bubbleFill = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.82f)
-    val bubbleBorder = if (colors.isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.06f)
+    val bubbleFill = if (colors.isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val bubbleBorder = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
 
     ConfigPageScaffold(
         title = "显示消息时间",

@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -37,12 +36,12 @@ import me.yxp.qfun.ui.designsystem.glass.QFunBackdropContainer
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 
 /**
- * Computes standard content padding for scrollable iOS Large-Title screens beneath [QFunCollapsibleNavBar].
+ * Standard content padding for scrollable iOS Large-Title screens beneath the 44dp [QFunCollapsibleNavBar].
  */
 @Composable
 fun qfunLargeTitleContentPadding(
     horizontal: Dp = QFunTheme.spacing.screenHorizontal,
-    extraTop: Dp = 6.dp,
+    extraTop: Dp = 4.dp,
     extraBottom: Dp = 32.dp
 ): PaddingValues {
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -50,21 +49,21 @@ fun qfunLargeTitleContentPadding(
     return PaddingValues(
         start = horizontal,
         end = horizontal,
-        top = statusBarTop + 58.dp + extraTop,
+        top = statusBarTop + 44.dp + extraTop,
         bottom = navBarBottom + extraBottom
     )
 }
 
 /**
  * Authentic iOS Collapsible Large-Title scaffold:
- * - Content scrolls freely underneath the floating Liquid-Glass compact NavBar.
- * - Floating bottom chrome (e.g. FloatingLiquidTabBar, ScrollToTopFab) and in-window overlays
- *   are strictly hosted in Layer 2 so Backdrop refraction never self-samples.
+ * - Accepts [collapseProgressProvider] lambda so scroll progress is read strictly in draw/layout
+ *   phases with zero per-pixel recomposition of the page or LazyColumn.
+ * - Floating chrome and overlays sit cleanly in Layer 2.
  */
 @Composable
 fun QFunLargeTitleScaffold(
     title: String,
-    collapseProgress: Float,
+    collapseProgressProvider: () -> Float,
     modifier: Modifier = Modifier,
     showBackButton: Boolean = false,
     onBackClick: () -> Unit = {},
@@ -90,7 +89,7 @@ fun QFunLargeTitleScaffold(
         overlay = {
             QFunCollapsibleNavBar(
                 title = title,
-                collapseProgress = collapseProgress,
+                collapseProgressProvider = collapseProgressProvider,
                 showBackButton = showBackButton,
                 onBackClick = onBackClick,
                 searchQuery = searchQuery,
@@ -113,7 +112,6 @@ fun QFunLargeTitleScaffold(
 
 /**
  * Full-page configuration template for complex feature settings.
- * Uses the unified iOS 26 [QFunLargeTitleScaffold] with floating back and save actions.
  */
 @Composable
 fun ConfigPageScaffold(
@@ -129,11 +127,12 @@ fun ConfigPageScaffold(
 ) {
     if (scrollable) {
         val scrollState = rememberScrollState()
-        val collapseProgress by rememberCollapseProgress(scrollState)
+        val collapseProgress = rememberCollapseProgress(scrollState)
+        val collapseProvider: () -> Float = { collapseProgress.value }
 
         QFunLargeTitleScaffold(
             title = title,
-            collapseProgress = collapseProgress,
+            collapseProgressProvider = collapseProvider,
             modifier = modifier,
             showBackButton = true,
             onBackClick = onBack,
@@ -157,7 +156,7 @@ fun ConfigPageScaffold(
             ) {
                 QFunLargeTitleHeader(
                     title = title,
-                    collapseProgress = collapseProgress
+                    collapseProgressProvider = collapseProvider
                 )
                 content()
             }
@@ -165,7 +164,7 @@ fun ConfigPageScaffold(
     } else {
         QFunLargeTitleScaffold(
             title = title,
-            collapseProgress = 1f,
+            collapseProgressProvider = { 1f },
             modifier = modifier,
             showBackButton = true,
             onBackClick = onBack,
@@ -192,9 +191,7 @@ fun ConfigPageScaffold(
 }
 
 /**
- * Bottom-sheet configuration template for medium-complexity settings (switches / single-choice / toggles).
- * Designed to be hosted inside [me.yxp.qfun.ui.designsystem.components.overlay.QFunGlassSheetHost]
- * or [me.yxp.qfun.ui.host.QFunHostBottomSheetDialog].
+ * Bottom-sheet configuration template for medium-complexity settings.
  */
 @Composable
 fun ConfigSheetScaffold(
@@ -242,9 +239,7 @@ fun ConfigSheetScaffold(
 }
 
 /**
- * Centered glass dialog configuration template for minimal 1-2 field forms.
- * Designed to be hosted inside [me.yxp.qfun.ui.designsystem.components.overlay.QFunGlassDialogHost]
- * or [me.yxp.qfun.ui.host.QFunHostCenterDialog].
+ * Centered dialog configuration template for minimal 1-2 field forms.
  */
 @Composable
 fun ConfigDialogScaffold(

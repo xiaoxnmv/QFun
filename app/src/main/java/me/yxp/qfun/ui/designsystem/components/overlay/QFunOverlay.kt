@@ -60,7 +60,6 @@ import me.yxp.qfun.ui.designsystem.components.primitives.QFunButton
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunButtonStyle
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunDivider
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunTextField
-import me.yxp.qfun.ui.designsystem.glass.GlassCapability
 import me.yxp.qfun.ui.designsystem.glass.GlassTier
 import me.yxp.qfun.ui.designsystem.glass.QFunGlassSurface
 import me.yxp.qfun.ui.designsystem.theme.QFunHaptics
@@ -70,12 +69,14 @@ import kotlin.math.roundToInt
 
 /**
  * True when rendering inside a [QFunDialogSurface] or [QFunSheetSurface] so nested cards
- * and sections automatically switch to recessed tonal containers instead of double glass.
+ * and sections automatically render as recessed tonal groups instead of nested shadows.
  */
 val LocalInGlassOverlay = staticCompositionLocalOf { false }
 
 /**
- * Reusable centered glass dialog container (works both in-window over Backdrop and inside host Dialogs).
+ * Authentic iOS centered dialog/alert container.
+ * Uses frosted/optical glass automatically inside host PixelCopy dialogs; crisp zero-lag
+ * elevated surface inside in-app views.
  */
 @Composable
 fun QFunDialogSurface(
@@ -93,14 +94,14 @@ fun QFunDialogSurface(
         tier = GlassTier.Overlay,
         shape = QFunTheme.shapes.dialog,
         modifier = modifier
-            .padding(horizontal = 22.dp)
-            .widthIn(max = 420.dp)
+            .padding(horizontal = 24.dp)
+            .widthIn(max = 400.dp)
             .fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(22.dp)
+                .padding(horizontal = 20.dp, vertical = 20.dp)
         ) {
             Text(
                 text = title,
@@ -108,14 +109,14 @@ fun QFunDialogSurface(
                 color = colors.textPrimary
             )
             if (!subtitle.isNullOrEmpty()) {
-                Spacer(modifier = Modifier.height(5.dp))
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = subtitle,
                     style = typography.bodySmall,
                     color = colors.textSecondary
                 )
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             val bodyModifier = if (scrollable) {
                 Modifier
@@ -134,7 +135,7 @@ fun QFunDialogSurface(
             }
 
             if (bottomBar != null) {
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(18.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -147,7 +148,7 @@ fun QFunDialogSurface(
 }
 
 /**
- * Reusable glass bottom-sheet container with drag pill handle and optional leading/trailing header slots.
+ * Authentic iOS docked bottom-sheet container with drag grabber handle and optional header slots.
  */
 @Composable
 fun QFunSheetSurface(
@@ -167,25 +168,23 @@ fun QFunSheetSurface(
         tier = GlassTier.Overlay,
         shape = QFunTheme.shapes.sheet,
         modifier = modifier
-            .padding(horizontal = 10.dp)
-            .navigationBarsPadding()
-            .padding(bottom = 10.dp)
             .fillMaxWidth()
             .widthIn(max = 560.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .padding(bottom = 14.dp)
+                    .padding(bottom = 12.dp)
                     .width(36.dp)
-                    .height(4.5.dp)
+                    .height(5.dp)
                     .clip(CircleShape)
-                    .background(colors.textTertiary.copy(alpha = 0.45f))
+                    .background(colors.textTertiary.copy(alpha = 0.42f))
             )
 
             Row(
@@ -203,7 +202,7 @@ fun QFunSheetSurface(
                         color = colors.textPrimary
                     )
                     if (!subtitle.isNullOrEmpty()) {
-                        Spacer(modifier = Modifier.height(3.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = subtitle,
                             style = typography.bodySmall,
@@ -238,7 +237,7 @@ fun QFunSheetSurface(
             if (bottomBar != null) {
                 Spacer(modifier = Modifier.height(16.dp))
                 QFunDivider()
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -254,10 +253,6 @@ fun QFunSheetSurface(
     }
 }
 
-/**
- * In-window animated centered glass dialog so Backdrop refracts the live screen underneath.
- * Retains the last non-null [state] while playing exit animation.
- */
 @Composable
 fun <T : Any> QFunGlassDialogHost(
     state: T?,
@@ -277,9 +272,6 @@ fun <T : Any> QFunGlassDialogHost(
     }
 }
 
-/**
- * In-window animated glass bottom sheet host retaining last non-null [state] during exit animation.
- */
 @Composable
 fun <T : Any> QFunGlassSheetHost(
     state: T?,
@@ -300,19 +292,6 @@ fun <T : Any> QFunGlassSheetHost(
 }
 
 @Composable
-private fun resolvedOverlayScrim(): Color {
-    val colors = QFunTheme.colors
-    return if (GlassCapability.current.usesBackdropCapture) {
-        colors.scrim
-    } else {
-        if (colors.isDark) Color.Black.copy(alpha = 0.58f) else Color(0xFF0A1020).copy(alpha = 0.34f)
-    }
-}
-
-/**
- * In-window animated centered glass dialog so Backdrop refracts the live screen underneath.
- */
-@Composable
 fun QFunGlassDialog(
     visible: Boolean,
     onDismiss: () -> Unit,
@@ -324,7 +303,7 @@ fun QFunGlassDialog(
         BackHandler(onBack = onDismiss)
     }
 
-    val scrimColor = resolvedOverlayScrim()
+    val scrimColor = QFunTheme.colors.scrim
 
     AnimatedVisibility(
         visible = visible,
@@ -348,11 +327,11 @@ fun QFunGlassDialog(
             AnimatedVisibility(
                 visible = visible,
                 enter = scaleIn(
-                    initialScale = 0.88f,
-                    animationSpec = spring(dampingRatio = 0.68f, stiffness = 420f)
-                ) + fadeIn(QFunMotion.standardTween()),
+                    initialScale = 0.94f,
+                    animationSpec = QFunMotion.iosSpring(dampingRatio = 0.84f, stiffness = 460f)
+                ) + fadeIn(QFunMotion.fastTween()),
                 exit = scaleOut(
-                    targetScale = 0.94f,
+                    targetScale = 0.96f,
                     animationSpec = QFunMotion.fastTween()
                 ) + fadeOut(QFunMotion.fastTween())
             ) {
@@ -370,10 +349,6 @@ fun QFunGlassDialog(
     }
 }
 
-/**
- * In-window animated glass bottom sheet refracting the live screen behind it,
- * with tactile iOS drag-to-dismiss rubber-band physics.
- */
 @Composable
 fun QFunGlassBottomSheet(
     visible: Boolean,
@@ -399,7 +374,7 @@ fun QFunGlassBottomSheet(
         }
     }
 
-    val baseScrim = resolvedOverlayScrim()
+    val baseScrim = QFunTheme.colors.scrim
     val dragProgress = (dragOffsetY.value / scrimFadeDistancePx).coerceIn(0f, 1f)
     val dynamicScrim = baseScrim.copy(alpha = baseScrim.alpha * (1f - dragProgress * 0.85f))
 
@@ -446,7 +421,7 @@ fun QFunGlassBottomSheet(
                                         scope.launch {
                                             dragOffsetY.animateTo(
                                                 0f,
-                                                spring(dampingRatio = 0.72f, stiffness = 480f)
+                                                spring(dampingRatio = 0.82f, stiffness = 480f)
                                             )
                                         }
                                     }
@@ -455,15 +430,14 @@ fun QFunGlassBottomSheet(
                                     scope.launch {
                                         dragOffsetY.animateTo(
                                             0f,
-                                            spring(dampingRatio = 0.72f, stiffness = 480f)
+                                            spring(dampingRatio = 0.82f, stiffness = 480f)
                                         )
                                     }
                                 },
                                 onVerticalDrag = { _, dragAmount ->
                                     val current = dragOffsetY.value
                                     val next = if (current + dragAmount < 0f) {
-                                        // Gentle iOS rubber-band resistance when pulling upward
-                                        (current + dragAmount * 0.16f).coerceAtLeast(-28f)
+                                        (current + dragAmount * 0.14f).coerceAtLeast(-24f)
                                     } else {
                                         current + dragAmount
                                     }

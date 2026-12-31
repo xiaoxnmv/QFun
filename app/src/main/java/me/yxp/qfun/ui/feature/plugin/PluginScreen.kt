@@ -71,6 +71,8 @@ import me.yxp.qfun.ui.navigation.QFunNavHost
 import me.yxp.qfun.ui.navigation.rememberQFunNavigator
 import me.yxp.qfun.utils.qq.Toasts
 
+private val PLUGIN_TAB_OPTIONS = listOf("本地脚本", "在线脚本")
+
 @Composable
 fun PluginScreen(
     viewModel: PluginViewModel,
@@ -95,15 +97,17 @@ fun PluginScreen(
     val haptic = LocalHapticFeedback.current
     val colors = QFunTheme.colors
 
-    val handleBack: () -> Unit = {
-        when {
-            viewModel.activeOverlay != null -> viewModel.dismissOverlay()
-            navigator.canPop -> navigator.pop()
-            isSearchExpanded || viewModel.searchQuery.isNotEmpty() -> {
-                isSearchExpanded = false
-                viewModel.searchQuery = ""
+    val handleBack: () -> Unit = remember(navigator, viewModel, onBackClick) {
+        {
+            when {
+                viewModel.activeOverlay != null -> viewModel.dismissOverlay()
+                navigator.canPop -> navigator.pop()
+                isSearchExpanded || viewModel.searchQuery.isNotEmpty() -> {
+                    isSearchExpanded = false
+                    viewModel.searchQuery = ""
+                }
+                else -> onBackClick()
             }
-            else -> onBackClick()
         }
     }
 
@@ -155,11 +159,14 @@ fun PluginScreen(
 
             PluginRoute.Browser -> {
                 val activeListState = if (selectedTab == 0) localListState else onlineListState
-                val collapseProgress by rememberCollapseProgress(activeListState)
+                val collapseProgress = rememberCollapseProgress(activeListState)
+                val collapseProvider: () -> Float = remember(collapseProgress) {
+                    { collapseProgress.value }
+                }
                 val isRefreshing = viewModel.isLocalRefreshing || viewModel.isOnlineRefreshing
                 var isBottomBarVisible by remember { mutableStateOf(true) }
 
-                val showScrollToTop by remember(selectedTab) {
+                val showScrollToTop by remember(activeListState) {
                     derivedStateOf { activeListState.firstVisibleItemIndex > 2 }
                 }
 
@@ -181,7 +188,7 @@ fun PluginScreen(
 
                 QFunLargeTitleScaffold(
                     title = if (selectedTab == 0) "本地脚本" else "在线脚本",
-                    collapseProgress = collapseProgress,
+                    collapseProgressProvider = collapseProvider,
                     showBackButton = true,
                     onBackClick = handleBack,
                     searchQuery = viewModel.searchQuery,
@@ -194,7 +201,7 @@ fun PluginScreen(
                             Icon(
                                 painter = painterResource(R.drawable.ic_add_circle),
                                 contentDescription = "创建脚本",
-                                tint = colors.textPrimary,
+                                tint = colors.accentContent,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -202,7 +209,7 @@ fun PluginScreen(
                             Icon(
                                 painter = painterResource(R.drawable.ic_settings_gear),
                                 contentDescription = "脚本管理",
-                                tint = colors.textPrimary,
+                                tint = colors.accentContent,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -216,7 +223,6 @@ fun PluginScreen(
                         }
                         .nestedScroll(nestedScrollConnection),
                     floatingBottomContent = {
-                        // Hosted in Layer 2 overlay so Backdrop refraction never self-samples!
                         ScrollToTopFab(
                             visible = showScrollToTop,
                             onClick = {
@@ -226,11 +232,11 @@ fun PluginScreen(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .navigationBarsPadding()
-                                .padding(end = 18.dp, bottom = 104.dp)
+                                .padding(end = 18.dp, bottom = 96.dp)
                         )
 
                         FloatingLiquidTabBar(
-                            options = listOf("本地脚本", "在线脚本"),
+                            options = PLUGIN_TAB_OPTIONS,
                             selectedIndex = selectedTab,
                             onOptionSelected = { idx ->
                                 if (idx != selectedTab) QFunHaptics.tick(haptic)
@@ -240,7 +246,7 @@ fun PluginScreen(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .offset { IntOffset(0, bottomBarOffsetDp.roundToPx()) }
-                                .padding(bottom = 22.dp)
+                                .padding(bottom = 20.dp)
                                 .navigationBarsPadding()
                         )
                     },
@@ -261,7 +267,7 @@ fun PluginScreen(
                                 searchQuery = viewModel.searchQuery,
                                 selectedFilter = viewModel.localFilter,
                                 onFilterChange = { viewModel.localFilter = it },
-                                collapseProgress = collapseProgress,
+                                collapseProgressProvider = collapseProvider,
                                 listState = localListState,
                                 contentPadding = contentPadding,
                                 onRunToggle = viewModel::togglePluginRun,
@@ -277,7 +283,7 @@ fun PluginScreen(
                                 uiState = viewModel.filteredOnlineState,
                                 isRefreshing = viewModel.isOnlineRefreshing,
                                 searchQuery = viewModel.searchQuery,
-                                collapseProgress = collapseProgress,
+                                collapseProgressProvider = collapseProvider,
                                 listState = onlineListState,
                                 contentPadding = contentPadding,
                                 onDownload = viewModel::downloadPlugin,
@@ -418,16 +424,16 @@ private fun PluginCreatedDialogContent(
             Icon(
                 painter = painterResource(R.drawable.ic_logo_check),
                 contentDescription = null,
-                modifier = Modifier.size(52.dp),
+                modifier = Modifier.size(48.dp),
                 tint = colors.success
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = "脚本目录已创建",
                 style = typography.titleMedium,
                 color = colors.textPrimary
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             QFunCard(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = {

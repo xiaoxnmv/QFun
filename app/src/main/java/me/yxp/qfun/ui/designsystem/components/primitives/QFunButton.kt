@@ -1,7 +1,6 @@
 package me.yxp.qfun.ui.designsystem.components.primitives
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -45,7 +44,7 @@ fun QFunButton(
     style: QFunButtonStyle = QFunButtonStyle.Primary,
     enabled: Boolean = true,
     shape: Shape = QFunTheme.shapes.button,
-    minHeight: Dp = 46.dp,
+    minHeight: Dp = 48.dp,
     leadingIcon: (@Composable () -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
 ) {
@@ -55,67 +54,45 @@ fun QFunButton(
 
     val bgColor: Color
     val contentColor: Color
-    val borderColor: Color?
-    val borderWidth: Dp
-
     when (style) {
         QFunButtonStyle.Primary -> {
             bgColor = colors.accent
             contentColor = Color.White
-            borderColor = Color.White.copy(alpha = 0.22f)
-            borderWidth = 0.5.dp
         }
 
         QFunButtonStyle.DangerFilled -> {
             bgColor = colors.danger
             contentColor = Color.White
-            borderColor = Color.White.copy(alpha = 0.22f)
-            borderWidth = 0.5.dp
         }
 
         QFunButtonStyle.Secondary -> {
-            bgColor = if (isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f)
+            bgColor = if (isDark) Color(0x3D767680) else Color(0x1F767680)
             contentColor = colors.textPrimary
-            borderColor = if (isDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.08f)
-            borderWidth = 0.6.dp
         }
 
         QFunButtonStyle.Success -> {
-            bgColor = colors.success.copy(alpha = if (isDark) 0.28f else 0.14f)
-            contentColor = if (isDark) Color(0xFF5CE682) else colors.success
-            borderColor = null
-            borderWidth = 0.dp
+            bgColor = colors.success.copy(alpha = if (isDark) 0.24f else 0.14f)
+            contentColor = if (isDark) Color(0xFF4CE074) else Color(0xFF1F8F3D)
         }
 
         QFunButtonStyle.Danger -> {
-            bgColor = colors.danger.copy(alpha = if (isDark) 0.28f else 0.14f)
-            contentColor = if (isDark) Color(0xFFFF7A72) else colors.danger
-            borderColor = null
-            borderWidth = 0.dp
+            bgColor = colors.danger.copy(alpha = if (isDark) 0.24f else 0.13f)
+            contentColor = if (isDark) Color(0xFFFF6961) else colors.danger
         }
 
         QFunButtonStyle.Ghost -> {
             bgColor = Color.Transparent
-            contentColor = colors.accent
-            borderColor = null
-            borderWidth = 0.dp
+            contentColor = colors.accentContent
         }
     }
 
     Box(
         modifier = modifier
-            .qfunSpatialPress(enabled = enabled, pressedScale = 0.965f, shape = shape)
-            .alpha(if (enabled) 1f else 0.45f)
+            .qfunSpatialPress(enabled = enabled, pressedScale = 0.97f, shape = shape)
+            .alpha(if (enabled) 1f else 0.42f)
             .heightIn(min = minHeight)
             .clip(shape)
             .background(bgColor)
-            .then(
-                if (borderColor != null) {
-                    Modifier.border(borderWidth, borderColor, shape)
-                } else {
-                    Modifier
-                }
-            )
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
@@ -164,19 +141,19 @@ fun QFunCompactButton(
     val typography = QFunTheme.typography
     val isDark = colors.isDark
     val shape = QFunTheme.shapes.pill
-    val tintAlpha = if (isDark) 0.30f else 0.15f
+    val tintAlpha = if (isDark) 0.24f else 0.12f
 
     val (bgColor, fgColor) = when (tone) {
         QFunTone.Accent -> colors.accent.copy(alpha = tintAlpha) to colors.accentContent
-        QFunTone.Success -> colors.success.copy(alpha = tintAlpha) to (if (isDark) Color(0xFF5CE682) else colors.success)
-        QFunTone.Danger -> colors.danger.copy(alpha = tintAlpha) to (if (isDark) Color(0xFFFF7A72) else colors.danger)
-        QFunTone.Neutral -> (if (isDark) Color.White.copy(alpha = 0.16f) else Color(0x160A1224)) to colors.textSecondary
+        QFunTone.Success -> colors.success.copy(alpha = tintAlpha) to (if (isDark) Color(0xFF4CE074) else Color(0xFF1F8F3D))
+        QFunTone.Danger -> colors.danger.copy(alpha = tintAlpha) to (if (isDark) Color(0xFFFF6961) else colors.danger)
+        QFunTone.Neutral -> (if (isDark) Color(0x3D767680) else Color(0x1F767680)) to colors.textSecondary
     }
 
     Box(
         modifier = modifier
             .qfunSpatialPress(enabled = enabled && onClick != null, pressedScale = 0.94f, shape = shape)
-            .alpha(if (enabled) 1f else 0.5f)
+            .alpha(if (enabled) 1f else 0.45f)
             .heightIn(min = 30.dp)
             .clip(shape)
             .background(bgColor)

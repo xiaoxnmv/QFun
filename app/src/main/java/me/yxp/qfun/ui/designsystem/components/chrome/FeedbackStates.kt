@@ -1,7 +1,6 @@
 package me.yxp.qfun.ui.designsystem.components.chrome
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,8 +8,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -23,19 +22,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -51,7 +46,6 @@ import kotlinx.coroutines.launch
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunButton
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunButtonStyle
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunSpinner
-import me.yxp.qfun.ui.designsystem.theme.QFunMotion
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 import kotlin.math.roundToInt
 
@@ -86,21 +80,16 @@ fun QFunEmptyState(
         if (iconRes != null) {
             Box(
                 modifier = Modifier
-                    .size(64.dp)
+                    .size(60.dp)
                     .clip(CircleShape)
-                    .background(colors.glassTint)
-                    .border(
-                        0.6.dp,
-                        if (colors.isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.58f),
-                        CircleShape
-                    ),
+                    .background(if (colors.isDark) Color(0xFF1C1C1E) else Color(0xFFE5E5EA)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = painterResource(iconRes),
                     contentDescription = null,
-                    modifier = Modifier.size(28.dp),
-                    tint = colors.textSecondary
+                    modifier = Modifier.size(26.dp),
+                    tint = colors.textTertiary
                 )
             }
             Spacer(modifier = Modifier.height(14.dp))
@@ -108,7 +97,7 @@ fun QFunEmptyState(
         Text(
             text = message,
             style = typography.titleSmall,
-            color = colors.textPrimary,
+            color = colors.textSecondary,
             textAlign = TextAlign.Center
         )
         if (actionLabel != null && onAction != null) {
@@ -130,15 +119,7 @@ fun QFunLoadingState(
     val colors = QFunTheme.colors
     val typography = QFunTheme.typography
     val pillShape = QFunTheme.shapes.pill
-    val rimBrush = remember(colors.isDark) {
-        Brush.linearGradient(
-            listOf(
-                Color.White.copy(alpha = if (colors.isDark) 0.50f else 0.94f),
-                Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.34f),
-                Color.White.copy(alpha = if (colors.isDark) 0.24f else 0.58f)
-            )
-        )
-    }
+    val borderColor = if (colors.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -147,28 +128,24 @@ fun QFunLoadingState(
         Row(
             modifier = Modifier
                 .shadow(
-                    elevation = 6.dp,
+                    elevation = 4.dp,
                     shape = pillShape,
-                    ambientColor = Color.Black.copy(alpha = 0.08f),
-                    spotColor = Color.Black.copy(alpha = 0.12f)
+                    ambientColor = Color.Black.copy(alpha = 0.06f),
+                    spotColor = Color.Black.copy(alpha = 0.08f)
                 )
                 .clip(pillShape)
-                .background(colors.glassTint)
-                .border(
-                    0.65.dp,
-                    if (colors.isDark) Color.White.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.62f),
-                    pillShape
-                )
+                .background(colors.surface)
+                .border(0.5.dp, borderColor, pillShape)
                 .padding(horizontal = 18.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            QFunSpinner(size = 24.dp, strokeWidth = 2.8.dp)
+            QFunSpinner(size = 20.dp, strokeWidth = 2.4.dp, color = colors.textSecondary)
             if (message.isNotEmpty()) {
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = message,
-                    style = typography.labelLarge,
+                    style = typography.bodyMedium,
                     color = colors.textPrimary
                 )
             }
@@ -188,8 +165,8 @@ fun QFunPullRefreshBox(
     val scope = rememberCoroutineScope()
     val colors = QFunTheme.colors
 
-    val thresholdPx = with(density) { 64.dp.toPx() }
-    val maxOffsetPx = with(density) { 140.dp.toPx() }
+    val thresholdPx = with(density) { 60.dp.toPx() }
+    val maxOffsetPx = with(density) { 128.dp.toPx() }
 
     val state = remember(thresholdPx, maxOffsetPx) {
         PullRefreshState(
@@ -204,6 +181,8 @@ fun QFunPullRefreshBox(
         state.setRefreshing(isRefreshing)
     }
 
+    val borderColor = if (colors.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -211,16 +190,6 @@ fun QFunPullRefreshBox(
     ) {
         content()
 
-        val progress = (state.offsetY.value / thresholdPx).coerceIn(0f, 1f)
-        val indicatorRim = remember(colors.isDark) {
-            Brush.linearGradient(
-                listOf(
-                    Color.White.copy(alpha = if (colors.isDark) 0.54f else 0.95f),
-                    Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.34f),
-                    Color.White.copy(alpha = if (colors.isDark) 0.28f else 0.62f)
-                )
-            )
-        }
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -228,28 +197,31 @@ fun QFunPullRefreshBox(
                 .offset {
                     IntOffset(0, (state.offsetY.value - 42.dp.toPx()).roundToInt())
                 }
-                .alpha(if (isRefreshing) 1f else progress)
-                .size(38.dp)
+                .graphicsLayer {
+                    val progress = (state.offsetY.value / thresholdPx).coerceIn(0f, 1f)
+                    alpha = if (isRefreshing) 1f else progress
+                }
+                .size(36.dp)
                 .shadow(
-                    elevation = 6.dp,
+                    elevation = 4.dp,
                     shape = CircleShape,
-                    ambientColor = colors.textPrimary.copy(alpha = 0.10f),
-                    spotColor = colors.textPrimary.copy(alpha = 0.16f)
+                    ambientColor = Color.Black.copy(alpha = 0.10f),
+                    spotColor = Color.Black.copy(alpha = 0.12f)
                 )
                 .clip(CircleShape)
-                .background(colors.glassTintStrong)
-                .border(0.85.dp, indicatorRim, CircleShape),
+                .background(colors.surface)
+                .border(0.5.dp, borderColor, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             if (isRefreshing) {
-                QFunSpinner(size = 20.dp, strokeWidth = 2.4.dp, color = colors.success)
+                QFunSpinner(size = 18.dp, strokeWidth = 2.2.dp, color = colors.textSecondary)
             } else {
                 CircularProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.size(20.dp),
-                    color = colors.success,
-                    strokeWidth = 2.4.dp,
-                    trackColor = colors.success.copy(alpha = 0.16f)
+                    progress = { (state.offsetY.value / thresholdPx).coerceIn(0f, 1f) },
+                    modifier = Modifier.size(18.dp),
+                    color = colors.accent,
+                    strokeWidth = 2.2.dp,
+                    trackColor = colors.divider
                 )
             }
         }

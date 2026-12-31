@@ -3,6 +3,7 @@ package me.yxp.qfun.ui.feature.config.pages
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,6 +20,7 @@ import me.yxp.qfun.ui.designsystem.components.primitives.QFunDivider
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunTone
 import me.yxp.qfun.ui.designsystem.components.templates.ConfigPageScaffold
 
+@Immutable
 private data class AdSlotOption(
     val key: String,
     val title: String,

@@ -53,6 +53,8 @@ import me.yxp.qfun.ui.designsystem.theme.QFunMotion
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 import me.yxp.qfun.utils.ui.HighlightUtils
 
+private val LOCAL_FILTER_LABELS = LocalPluginFilter.entries.map { it.label }
+
 @Composable
 internal fun LocalPluginTab(
     plugins: List<LocalPluginUi>,
@@ -60,7 +62,7 @@ internal fun LocalPluginTab(
     searchQuery: String,
     selectedFilter: LocalPluginFilter,
     onFilterChange: (LocalPluginFilter) -> Unit,
-    collapseProgress: Float,
+    collapseProgressProvider: () -> Float,
     listState: LazyListState,
     contentPadding: PaddingValues,
     onRunToggle: (String, Boolean) -> Unit,
@@ -72,6 +74,7 @@ internal fun LocalPluginTab(
     onRefresh: () -> Unit
 ) {
     val colors = QFunTheme.colors
+    val runningCount = remember(plugins) { plugins.count { it.isRunning } }
 
     QFunPullRefreshBox(
         isRefreshing = isRefreshing,
@@ -82,27 +85,26 @@ internal fun LocalPluginTab(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item(key = "local_title") {
-                val runningCount = plugins.count { it.isRunning }
+            item(key = "local_title", contentType = "large_title") {
                 QFunLargeTitleHeader(
                     title = "本地脚本",
                     badgeText = if (plugins.isNotEmpty()) "$runningCount/${plugins.size}" else null,
-                    collapseProgress = collapseProgress
+                    collapseProgressProvider = collapseProgressProvider
                 )
             }
 
-            item(key = "local_filter") {
+            item(key = "local_filter", contentType = "filter_bar") {
                 QFunSegmentedControl(
-                    options = LocalPluginFilter.entries.map { it.label },
+                    options = LOCAL_FILTER_LABELS,
                     selectedIndex = selectedFilter.ordinal,
                     onSelected = { idx -> onFilterChange(LocalPluginFilter.entries[idx]) }
                 )
             }
 
             if (plugins.isEmpty()) {
-                item(key = "local_empty") {
+                item(key = "local_empty", contentType = "empty_state") {
                     QFunEmptyState(
                         message = when {
                             searchQuery.isNotEmpty() -> "未找到匹配的本地脚本"
@@ -116,25 +118,21 @@ internal fun LocalPluginTab(
                     )
                 }
             } else {
-                items(items = plugins, key = { it.id }) { plugin ->
-                    val hName = HighlightUtils.highlightText(
-                        plugin.name,
-                        searchQuery,
-                        colors.accent,
-                        colors.textPrimary
-                    )
-                    val hAuthor = HighlightUtils.highlightText(
-                        "作者: ${plugin.author}",
-                        searchQuery,
-                        colors.accent,
-                        colors.textSecondary
-                    )
-                    val hDesc = HighlightUtils.highlightText(
-                        plugin.description.ifEmpty { "暂无描述" },
-                        searchQuery,
-                        colors.accent,
-                        colors.textSecondary
-                    )
+                items(
+                    items = plugins,
+                    key = { it.id },
+                    contentType = { "local_plugin_card" }
+                ) { plugin ->
+                    val hName = remember(plugin.name, searchQuery, colors.accent, colors.textPrimary) {
+                        HighlightUtils.highlightText(plugin.name, searchQuery, colors.accent, colors.textPrimary)
+                    }
+                    val hAuthor = remember(plugin.author, searchQuery, colors.accent, colors.textSecondary) {
+                        HighlightUtils.highlightText("作者: ${plugin.author}", searchQuery, colors.accent, colors.textSecondary)
+                    }
+                    val desc = plugin.description.ifEmpty { "暂无描述" }
+                    val hDesc = remember(desc, searchQuery, colors.accent, colors.textSecondary) {
+                        HighlightUtils.highlightText(desc, searchQuery, colors.accent, colors.textSecondary)
+                    }
 
                     LocalPluginCard(
                         plugin = plugin,
@@ -184,7 +182,7 @@ fun LocalPluginCard(
         shape = QFunTheme.shapes.cardLarge,
         onClick = { isExpanded = !isExpanded }
     ) {
-        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 15.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -195,7 +193,7 @@ fun LocalPluginCard(
                         style = typography.titleMedium,
                         color = colors.textPrimary
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
@@ -210,7 +208,7 @@ fun LocalPluginCard(
                             text = if (plugin.isRunning) "运行中" else "未运行",
                             style = typography.bodySmall,
                             color = if (plugin.isRunning) {
-                                if (colors.isDark) Color(0xFF5CE682) else Color(0xFF1A7F37)
+                                if (colors.isDark) Color(0xFF4CE074) else Color(0xFF1F8F3D)
                             } else {
                                 colors.textSecondary
                             }
@@ -248,7 +246,7 @@ fun LocalPluginCard(
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically(
-                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 440f)
                 ) + fadeIn(QFunMotion.standardTween()),
                 exit = shrinkVertically(QFunMotion.fastTween()) + fadeOut(QFunMotion.fastTween())
             ) {
@@ -258,7 +256,7 @@ fun LocalPluginCard(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(text = highlightedAuthor, style = typography.bodySmall)
-                    Spacer(modifier = Modifier.height(5.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = highlightedDesc,
                         style = typography.bodyMedium,
@@ -282,7 +280,7 @@ fun LocalPluginCard(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,7 @@ import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 import me.yxp.qfun.ui.designsystem.theme.qfunSpatialPress
 import me.yxp.qfun.utils.qq.HostInfo
 
+@Immutable
 private data class ShortcutOption(
     val id: Int,
     val label: String,
@@ -116,18 +118,18 @@ private fun ShortcutToggleTile(
     val shape = QFunTheme.shapes.button
     val bgColor by animateColorAsState(
         targetValue = when {
-            selected -> colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.13f)
-            colors.isDark -> Color.White.copy(alpha = 0.08f)
-            else -> Color.Black.copy(alpha = 0.045f)
+            selected -> colors.accent.copy(alpha = if (colors.isDark) 0.22f else 0.12f)
+            colors.isDark -> Color(0xFF2C2C2E)
+            else -> Color(0xFFF2F2F7)
         },
         animationSpec = QFunMotion.fastTween(),
         label = "shortcutTileBg"
     )
     val borderColor by animateColorAsState(
         targetValue = when {
-            selected -> colors.accent.copy(alpha = if (colors.isDark) 0.55f else 0.40f)
-            colors.isDark -> Color.White.copy(alpha = 0.12f)
-            else -> Color.Black.copy(alpha = 0.08f)
+            selected -> colors.accent.copy(alpha = if (colors.isDark) 0.58f else 0.42f)
+            colors.isDark -> Color.White.copy(alpha = 0.08f)
+            else -> Color.Black.copy(alpha = 0.05f)
         },
         animationSpec = QFunMotion.fastTween(),
         label = "shortcutTileBorder"

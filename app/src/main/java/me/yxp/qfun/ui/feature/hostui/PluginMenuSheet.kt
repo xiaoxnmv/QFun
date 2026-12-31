@@ -47,7 +47,6 @@ import me.yxp.qfun.ui.designsystem.components.primitives.QFunDivider
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunTone
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 import me.yxp.qfun.ui.designsystem.theme.qfunRowGleam
-import me.yxp.qfun.ui.host.PluginMenuActionUi
 import me.yxp.qfun.ui.host.PluginMenuBlockUi
 import kotlin.math.roundToInt
 
@@ -64,8 +63,8 @@ internal fun PluginMenuSheetContent(
     var isSorting by remember { mutableStateOf(false) }
 
     val cardShape = QFunTheme.shapes.innerCard
-    val cardFill = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.045f)
-    val cardBorder = if (colors.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+    val cardFill = if (colors.isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val cardBorder = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
 
     QFunSheetSurface(
         title = if (isSorting) "排序脚本" else "脚本菜单",
@@ -116,13 +115,17 @@ internal fun PluginMenuSheetContent(
                         .heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    items(blocks, key = { it.pluginId }) { block ->
+                    items(
+                        items = blocks,
+                        key = { it.pluginId },
+                        contentType = { "plugin_menu_block" }
+                    ) { block ->
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(cardShape)
                                 .background(cardFill)
-                                .border(0.6.dp, cardBorder, cardShape)
+                                .border(0.5.dp, cardBorder, cardShape)
                         ) {
                             Row(
                                 modifier = Modifier
@@ -137,7 +140,9 @@ internal fun PluginMenuSheetContent(
                                     color = colors.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp)
                                 )
                                 QFunCompactButton(
                                     text = "重载",
@@ -174,7 +179,7 @@ internal fun PluginMenuSheetContent(
                                         color = colors.textPrimary,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    ChevronRightIcon(tint = colors.textTertiary)
+                                    ChevronRightIcon()
                                 }
                             }
                         }
@@ -219,8 +224,8 @@ private fun PluginSortList(
                 else -> 0f
             }
             val shape = QFunTheme.shapes.button
-            val rowBg = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.045f)
-            val rowBorder = if (colors.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+            val rowBg = if (colors.isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+            val rowBorder = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -229,7 +234,7 @@ private fun PluginSortList(
                     .graphicsLayer { translationY = shift }
                     .clip(shape)
                     .background(rowBg)
-                    .border(0.6.dp, rowBorder, shape),
+                    .border(0.5.dp, rowBorder, shape),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(

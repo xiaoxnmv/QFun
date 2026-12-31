@@ -17,6 +17,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -42,6 +43,7 @@ import me.yxp.qfun.ui.designsystem.components.primitives.QFunStatusCard
 import me.yxp.qfun.ui.designsystem.components.templates.ConfigPageScaffold
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 
+@Immutable
 private data class TitleBadgePreview(
     val label: String,
     val background: Brush,
@@ -151,8 +153,8 @@ private fun SimulatedGroupMessageLine(
     val colors = QFunTheme.colors
     val avatarColor = if (dark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.10f)
     val bubbleShape = QFunTheme.shapes.uneven(4.dp, 14.dp, 14.dp, 14.dp)
-    val bubbleBg = if (dark) Color.White.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.78f)
-    val bubbleBorder = if (dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f)
+    val bubbleBg = if (dark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val bubbleBorder = if (dark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
 
     Row(
         modifier = Modifier.fillMaxWidth(),

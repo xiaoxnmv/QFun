@@ -52,7 +52,7 @@ internal fun OnlinePluginTab(
     uiState: OnlinePluginListState,
     isRefreshing: Boolean,
     searchQuery: String,
-    collapseProgress: Float,
+    collapseProgressProvider: () -> Float,
     listState: LazyListState,
     contentPadding: PaddingValues,
     onDownload: (String) -> Unit,
@@ -69,21 +69,21 @@ internal fun OnlinePluginTab(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item(key = "online_title") {
+            item(key = "online_title", contentType = "large_title") {
                 val countBadge = (uiState as? OnlinePluginListState.Success)
                     ?.items?.size?.takeIf { it > 0 }?.toString()
                 QFunLargeTitleHeader(
                     title = "在线脚本",
                     badgeText = countBadge,
-                    collapseProgress = collapseProgress
+                    collapseProgressProvider = collapseProgressProvider
                 )
             }
 
             when (uiState) {
                 is OnlinePluginListState.Loading -> {
-                    item(key = "online_loading") {
+                    item(key = "online_loading", contentType = "loading_state") {
                         QFunLoadingState(
                             message = "正在获取在线脚本...",
                             modifier = Modifier
@@ -94,7 +94,7 @@ internal fun OnlinePluginTab(
                 }
 
                 is OnlinePluginListState.Error -> {
-                    item(key = "online_error") {
+                    item(key = "online_error", contentType = "error_state") {
                         QFunEmptyState(
                             message = "获取失败: ${uiState.message}",
                             actionLabel = "重试",
@@ -109,7 +109,7 @@ internal fun OnlinePluginTab(
                 is OnlinePluginListState.Success -> {
                     val plugins = uiState.items
                     if (plugins.isEmpty()) {
-                        item(key = "online_empty") {
+                        item(key = "online_empty", contentType = "empty_state") {
                             QFunEmptyState(
                                 message = if (searchQuery.isEmpty()) "暂无在线脚本" else "未找到相关脚本",
                                 actionLabel = if (searchQuery.isEmpty()) "刷新" else null,
@@ -120,25 +120,21 @@ internal fun OnlinePluginTab(
                             )
                         }
                     } else {
-                        items(items = plugins, key = { "online_${it.id}" }) { plugin ->
-                            val hName = HighlightUtils.highlightText(
-                                plugin.name,
-                                searchQuery,
-                                colors.accent,
-                                colors.textPrimary
-                            )
-                            val hAuthor = HighlightUtils.highlightText(
-                                "作者: ${plugin.author}",
-                                searchQuery,
-                                colors.accent,
-                                colors.textSecondary
-                            )
-                            val hDesc = HighlightUtils.highlightText(
-                                plugin.description.ifEmpty { "暂无描述" },
-                                searchQuery,
-                                colors.accent,
-                                colors.textSecondary
-                            )
+                        items(
+                            items = plugins,
+                            key = { "online_${it.id}" },
+                            contentType = { "online_plugin_card" }
+                        ) { plugin ->
+                            val hName = remember(plugin.name, searchQuery, colors.accent, colors.textPrimary) {
+                                HighlightUtils.highlightText(plugin.name, searchQuery, colors.accent, colors.textPrimary)
+                            }
+                            val hAuthor = remember(plugin.author, searchQuery, colors.accent, colors.textSecondary) {
+                                HighlightUtils.highlightText("作者: ${plugin.author}", searchQuery, colors.accent, colors.textSecondary)
+                            }
+                            val desc = plugin.description.ifEmpty { "暂无描述" }
+                            val hDesc = remember(desc, searchQuery, colors.accent, colors.textSecondary) {
+                                HighlightUtils.highlightText(desc, searchQuery, colors.accent, colors.textSecondary)
+                            }
 
                             OnlinePluginCard(
                                 plugin = plugin,
@@ -187,7 +183,7 @@ fun OnlinePluginCard(
         shape = QFunTheme.shapes.cardLarge,
         onClick = { isExpanded = !isExpanded }
     ) {
-        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 15.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -198,7 +194,7 @@ fun OnlinePluginCard(
                         style = typography.titleMedium,
                         color = colors.textPrimary
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = "v${plugin.version} · ${plugin.downloads} 次下载",
@@ -228,7 +224,7 @@ fun OnlinePluginCard(
             AnimatedVisibility(
                 visible = isExpanded,
                 enter = expandVertically(
-                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = 440f)
                 ) + fadeIn(QFunMotion.standardTween()),
                 exit = shrinkVertically(QFunMotion.fastTween()) + fadeOut(QFunMotion.fastTween())
             ) {
@@ -249,7 +245,7 @@ fun OnlinePluginCard(
                             color = colors.textSecondary
                         )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = highlightedDesc,
                         style = typography.bodyMedium,

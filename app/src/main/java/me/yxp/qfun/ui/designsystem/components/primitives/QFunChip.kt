@@ -9,7 +9,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -49,12 +48,12 @@ fun QFunChip(
     onClick: () -> Unit
 ) {
     val colors = QFunTheme.colors
-    val shape = CircleShape
+    val shape = QFunTheme.shapes.pill
     val bgColor by animateColorAsState(
         targetValue = when {
             selected -> colors.accent
-            colors.isDark -> Color.White.copy(alpha = 0.12f)
-            else -> Color.White.copy(alpha = 0.46f)
+            colors.isDark -> Color(0x3D767680)
+            else -> Color(0x1F767680)
         },
         animationSpec = QFunMotion.fastTween(),
         label = "chipBg"
@@ -64,7 +63,6 @@ fun QFunChip(
         animationSpec = QFunMotion.fastTween(),
         label = "chipFg"
     )
-    val rimColor = if (colors.isDark) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.56f)
 
     Box(
         modifier = modifier
@@ -72,13 +70,6 @@ fun QFunChip(
             .heightIn(min = 32.dp)
             .clip(shape)
             .background(bgColor)
-            .then(
-                if (!selected) {
-                    Modifier.border(0.55.dp, rimColor, shape)
-                } else {
-                    Modifier
-                }
-            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -110,7 +101,7 @@ fun QFunChip(
 }
 
 /**
- * Restrained borderless tabular-numeral count badge for headers and sheets.
+ * Clean iOS tabular-numeral count pill for headers and lists.
  */
 @Composable
 fun QFunCountPill(
@@ -120,19 +111,18 @@ fun QFunCountPill(
 ) {
     val colors = QFunTheme.colors
     val bgColor = when {
-        active -> colors.accent.copy(alpha = if (colors.isDark) 0.34f else 0.20f)
-        colors.isDark -> Color.White.copy(alpha = 0.16f)
-        else -> Color.White.copy(alpha = 0.56f)
+        active -> colors.accent.copy(alpha = if (colors.isDark) 0.24f else 0.12f)
+        colors.isDark -> Color(0x3D767680)
+        else -> Color(0x1F767680)
     }
     val fgColor = when {
         active -> colors.accentContent
-        colors.isDark -> colors.textSecondary
-        else -> colors.textPrimary.copy(alpha = 0.78f)
+        else -> colors.textSecondary
     }
 
     Box(
         modifier = modifier
-            .clip(CircleShape)
+            .clip(QFunTheme.shapes.pill)
             .background(bgColor)
             .padding(horizontal = 8.dp, vertical = 2.5.dp),
         contentAlignment = Alignment.Center
@@ -149,6 +139,9 @@ fun QFunCountPill(
     }
 }
 
+/**
+ * Authentic iOS 0.5dp hairline separator line.
+ */
 @Composable
 fun QFunDivider(
     modifier: Modifier = Modifier,
@@ -159,7 +152,7 @@ fun QFunDivider(
         modifier = modifier
             .fillMaxWidth()
             .padding(start = startIndent, end = endIndent)
-            .height(0.55.dp)
+            .height(0.5.dp)
             .background(QFunTheme.colors.divider)
     )
 }
@@ -167,16 +160,16 @@ fun QFunDivider(
 @Composable
 fun QFunSpinner(
     modifier: Modifier = Modifier,
-    size: Dp = 32.dp,
-    strokeWidth: Dp = 3.dp,
-    color: Color = QFunTheme.colors.accent
+    size: Dp = 28.dp,
+    strokeWidth: Dp = 2.6.dp,
+    color: Color = QFunTheme.colors.textTertiary
 ) {
     val transition = rememberInfiniteTransition(label = "spinner")
     val rotation by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
+            animation = tween(durationMillis = 850, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "spinnerAngle"
@@ -184,7 +177,7 @@ fun QFunSpinner(
 
     Canvas(modifier = modifier.size(size)) {
         drawArc(
-            color = color.copy(alpha = 0.16f),
+            color = color.copy(alpha = 0.20f),
             startAngle = 0f,
             sweepAngle = 360f,
             useCenter = false,
@@ -193,7 +186,7 @@ fun QFunSpinner(
         drawArc(
             color = color,
             startAngle = rotation,
-            sweepAngle = 220f,
+            sweepAngle = 210f,
             useCenter = false,
             style = Stroke(width = strokeWidth.toPx(), cap = StrokeCap.Round)
         )

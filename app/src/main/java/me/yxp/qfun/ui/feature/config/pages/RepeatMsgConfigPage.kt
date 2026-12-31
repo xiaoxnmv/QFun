@@ -50,8 +50,8 @@ fun RepeatMsgConfigPage(
     var draft by remember(currentConfig) { mutableStateOf(currentConfig) }
     val colors = QFunTheme.colors
     val previewShape = QFunTheme.shapes.small
-    val previewBg = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.045f)
-    val previewBorder = if (colors.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.08f)
+    val previewBg = if (colors.isDark) Color(0xFF2C2C2E) else Color(0xFFF2F2F7)
+    val previewBorder = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f)
 
     ConfigPageScaffold(
         title = "消息复读",

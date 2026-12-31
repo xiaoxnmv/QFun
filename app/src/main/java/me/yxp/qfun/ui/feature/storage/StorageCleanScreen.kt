@@ -2,12 +2,12 @@ package me.yxp.qfun.ui.feature.storage
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -30,9 +30,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,12 +45,12 @@ import me.yxp.qfun.ui.designsystem.components.chrome.QFunEmptyState
 import me.yxp.qfun.ui.designsystem.components.chrome.QFunLargeTitleHeader
 import me.yxp.qfun.ui.designsystem.components.chrome.rememberCollapseProgress
 import me.yxp.qfun.ui.designsystem.components.lists.CheckmarkIcon
-import me.yxp.qfun.ui.designsystem.components.lists.QFunSection
+import me.yxp.qfun.ui.designsystem.components.lists.QFunSectionHeader
+import me.yxp.qfun.ui.designsystem.components.lists.iosGroupedItems
 import me.yxp.qfun.ui.designsystem.components.overlay.QFunConfirmDialog
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunButtonStyle
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunChip
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunCompactButton
-import me.yxp.qfun.ui.designsystem.components.primitives.QFunDivider
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunSpinner
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunSquircleBadge
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunStatusCard
@@ -64,36 +64,46 @@ import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 import me.yxp.qfun.ui.designsystem.theme.qfunRowGleam
 import me.yxp.qfun.utils.ui.HighlightUtils
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StorageCleanScreen(
     viewModel: StorageCleanViewModel,
     onBackClick: () -> Unit
 ) {
     val listState = rememberLazyListState()
-    val collapseProgress by rememberCollapseProgress(listState)
-    val colors = QFunTheme.colors
-    val typography = QFunTheme.typography
+    val collapseProgress = rememberCollapseProgress(listState)
+    val collapseProvider: () -> Float = remember(collapseProgress) { { collapseProgress.value } }
     val haptic = LocalHapticFeedback.current
     var isSearchExpanded by rememberSaveable { mutableStateOf(false) }
 
-    val handleBack: () -> Unit = {
-        when {
-            viewModel.confirmAction != null -> viewModel.dismissConfirm()
-            viewModel.isMultiSelectMode -> viewModel.exitMultiSelectMode()
-            isSearchExpanded || viewModel.searchQuery.isNotEmpty() -> {
-                isSearchExpanded = false
-                viewModel.searchQuery = ""
+    val handleBack: () -> Unit = remember(viewModel, onBackClick) {
+        {
+            when {
+                viewModel.confirmAction != null -> viewModel.dismissConfirm()
+                viewModel.isMultiSelectMode -> viewModel.exitMultiSelectMode()
+                isSearchExpanded || viewModel.searchQuery.isNotEmpty() -> {
+                    isSearchExpanded = false
+                    viewModel.searchQuery = ""
+                }
+                else -> onBackClick()
             }
-            else -> onBackClick()
         }
     }
 
     BackHandler(onBack = handleBack)
 
+    val onToggleSelect = remember(viewModel, haptic) {
+        { name: String ->
+            QFunHaptics.tick(haptic)
+            viewModel.toggleSelect(name)
+        }
+    }
+    val onSingleClean = remember(viewModel) {
+        { name: String -> viewModel.requestSingleClean(name) }
+    }
+
     QFunLargeTitleScaffold(
         title = "存储空间",
-        collapseProgress = collapseProgress,
+        collapseProgressProvider = collapseProvider,
         showBackButton = true,
         onBackClick = handleBack,
         searchQuery = viewModel.searchQuery,
@@ -120,9 +130,9 @@ fun StorageCleanScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 18.dp)
+                        .padding(horizontal = 16.dp, vertical = 16.dp)
                 ) {
-                    BatchCleanGlassBar(
+                    BatchCleanBar(
                         selectedCount = viewModel.selectedNames.size,
                         selectedSizeText = viewModel.formatSize(viewModel.selectedBytes),
                         isCleaning = viewModel.isBatchCleaning,
@@ -166,20 +176,23 @@ fun StorageCleanScreen(
             }
         }
     ) { contentPadding ->
+        val groups = viewModel.groupedEntries
+        val busy = viewModel.cleaningItem != null || viewModel.isBatchCleaning
+
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = contentPadding
         ) {
-            item(key = "storage_title") {
+            item(key = "storage_title", contentType = "large_title") {
                 QFunLargeTitleHeader(
                     title = "存储空间",
-                    collapseProgress = collapseProgress
+                    collapseProgressProvider = collapseProvider
                 )
+                Spacer(modifier = Modifier.height(10.dp))
             }
 
-            item(key = "storage_summary_card") {
+            item(key = "storage_summary_card", contentType = "overview_card") {
                 IosStorageOverviewCard(
                     totalSizeText = viewModel.formatSize(viewModel.totalScannedBytes),
                     totalBytes = viewModel.totalScannedBytes,
@@ -187,9 +200,10 @@ fun StorageCleanScreen(
                     scannedCount = viewModel.scannedCount,
                     totalCount = viewModel.totalItemCount
                 )
+                Spacer(modifier = Modifier.height(14.dp))
             }
 
-            item(key = "storage_controls") {
+            item(key = "storage_controls", contentType = "filter_row") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     QFunChip(
                         text = "按大小排序",
@@ -206,11 +220,11 @@ fun StorageCleanScreen(
                         viewModel.hideEmpty = !viewModel.hideEmpty
                     }
                 }
+                Spacer(modifier = Modifier.height(16.dp))
             }
 
-            val groups = viewModel.groupedEntries
             if (groups.isEmpty()) {
-                item(key = "storage_empty") {
+                item(key = "storage_empty", contentType = "empty_state") {
                     QFunEmptyState(
                         message = if (viewModel.searchQuery.isNotEmpty()) {
                             "未找到匹配缓存目录"
@@ -223,31 +237,30 @@ fun StorageCleanScreen(
                     )
                 }
             } else {
-                groups.forEach { (category, items) ->
-                    item(key = "group_${category.name}") {
-                        QFunSection(
-                            title = category.title,
-                            modifier = Modifier.animateItem()
-                        ) {
-                            items.forEachIndexed { index, entry ->
-                                if (index > 0) QFunDivider(startIndent = 58.dp)
-                                StorageEntryRow(
-                                    entry = entry,
-                                    sizeBytes = viewModel.sizeMap[entry.name],
-                                    formattedSize = viewModel.sizeMap[entry.name]?.let(viewModel::formatSize),
-                                    searchQuery = viewModel.searchQuery,
-                                    isMultiSelect = viewModel.isMultiSelectMode,
-                                    isSelected = entry.name in viewModel.selectedNames,
-                                    isCleaning = viewModel.cleaningItem == entry.name,
-                                    busy = viewModel.cleaningItem != null || viewModel.isBatchCleaning,
-                                    onToggleSelect = {
-                                        QFunHaptics.tick(haptic)
-                                        viewModel.toggleSelect(entry.name)
-                                    },
-                                    onCleanClick = { viewModel.requestSingleClean(entry.name) }
-                                )
-                            }
-                        }
+                groups.forEachIndexed { groupIndex, (category, items) ->
+                    item(key = "hdr_${category.name}", contentType = "section_header") {
+                        if (groupIndex > 0) Spacer(modifier = Modifier.height(18.dp))
+                        QFunSectionHeader(title = category.title)
+                    }
+                    iosGroupedItems(
+                        items = items,
+                        key = { _, entry -> "entry_${entry.name}" },
+                        contentType = "storage_row",
+                        dividerStartIndent = 60.dp
+                    ) { _, entry, _ ->
+                        val sizeBytes = viewModel.sizeMap[entry.name]
+                        StorageEntryRow(
+                            entry = entry,
+                            sizeBytes = sizeBytes,
+                            formattedSize = sizeBytes?.let(viewModel::formatSize),
+                            searchQuery = viewModel.searchQuery,
+                            isMultiSelect = viewModel.isMultiSelectMode,
+                            isSelected = entry.name in viewModel.selectedNames,
+                            isCleaning = viewModel.cleaningItem == entry.name,
+                            busy = busy,
+                            onToggleSelect = { onToggleSelect(entry.name) },
+                            onCleanClick = { onSingleClean(entry.name) }
+                        )
                     }
                 }
             }
@@ -272,7 +285,7 @@ fun IosStorageOverviewCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(18.dp)
+                .padding(16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -293,39 +306,34 @@ fun IosStorageOverviewCard(
                     )
                 }
                 if (isScanning) {
-                    QFunSpinner(size = 24.dp, strokeWidth = 2.6.dp)
+                    QFunSpinner(size = 22.dp, strokeWidth = 2.4.dp, color = colors.textSecondary)
                 }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // iOS-style proportional colored storage bar
+            // Authentic iOS proportional storage bar (no per-frame animation churn while scanning)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(10.dp)
                     .clip(QFunTheme.shapes.pill)
                     .background(colors.surfaceSubtle),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.spacedBy(1.5.dp)
             ) {
                 if (totalBytes > 0L) {
-                    summaries
-                        .filter { it.bytes > 0L }
-                        .forEach { summary ->
-                            val rawFraction = (summary.bytes.toFloat() / totalBytes.toFloat())
+                    summaries.forEach { summary ->
+                        if (summary.bytes > 0L) {
+                            val fraction = (summary.bytes.toFloat() / totalBytes.toFloat())
                                 .coerceAtLeast(0.025f)
-                            val animatedFraction by animateFloatAsState(
-                                targetValue = rawFraction,
-                                animationSpec = QFunMotion.emphasizedTween(),
-                                label = "storageBar_${summary.category.name}"
-                            )
                             Box(
                                 modifier = Modifier
-                                    .weight(animatedFraction.coerceAtLeast(0.01f))
+                                    .weight(fraction)
                                     .fillMaxHeight()
                                     .background(summary.category.barColor)
                             )
                         }
+                    }
                 }
             }
 
@@ -371,12 +379,14 @@ private fun StorageEntryRow(
 ) {
     val colors = QFunTheme.colors
     val typography = QFunTheme.typography
-    val highlightedName = HighlightUtils.highlightText(
-        text = entry.name,
-        query = searchQuery,
-        highlightColor = colors.accent,
-        baseColor = colors.textPrimary
-    )
+    val highlightedName = remember(entry.name, searchQuery, colors.accent, colors.textPrimary) {
+        HighlightUtils.highlightText(
+            text = entry.name,
+            query = searchQuery,
+            highlightColor = colors.accent,
+            baseColor = colors.textPrimary
+        )
+    }
 
     Row(
         modifier = Modifier
@@ -394,10 +404,10 @@ private fun StorageEntryRow(
                     Modifier
                 }
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        QFunSquircleBadge(glyph = entry.category.glyph)
+        QFunSquircleBadge(glyph = entry.category.glyph, size = 30.dp)
         Spacer(modifier = Modifier.width(14.dp))
 
         Column(modifier = Modifier.weight(1f)) {
@@ -405,7 +415,7 @@ private fun StorageEntryRow(
             Spacer(modifier = Modifier.height(2.dp))
             if (formattedSize == null) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    QFunSpinner(size = 12.dp, strokeWidth = 1.6.dp, color = colors.textSecondary)
+                    QFunSpinner(size = 11.dp, strokeWidth = 1.6.dp, color = colors.textTertiary)
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "计算中...",
@@ -416,7 +426,7 @@ private fun StorageEntryRow(
             } else {
                 Text(
                     text = formattedSize,
-                    style = typography.bodySmall,
+                    style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = if ((sizeBytes ?: 0L) > 50L * 1024 * 1024) colors.warning else colors.textSecondary
                 )
             }
@@ -427,13 +437,18 @@ private fun StorageEntryRow(
         if (isMultiSelect) {
             Box(
                 modifier = Modifier
-                    .size(24.dp)
+                    .size(22.dp)
                     .clip(CircleShape)
-                    .background(if (isSelected) colors.accent else colors.surfaceSubtle),
+                    .background(if (isSelected) colors.accent else Color.Transparent)
+                    .border(
+                        width = 1.4.dp,
+                        color = if (isSelected) colors.accent else colors.textTertiary.copy(alpha = 0.55f),
+                        shape = CircleShape
+                    ),
                 contentAlignment = Alignment.Center
             ) {
                 if (isSelected) {
-                    CheckmarkIcon(tint = Color.White, modifier = Modifier.size(14.dp))
+                    CheckmarkIcon(tint = Color.White, modifier = Modifier.size(12.dp))
                 }
             }
         } else {
@@ -448,7 +463,7 @@ private fun StorageEntryRow(
 }
 
 @Composable
-private fun BatchCleanGlassBar(
+private fun BatchCleanBar(
     selectedCount: Int,
     selectedSizeText: String,
     isCleaning: Boolean,
@@ -478,7 +493,7 @@ private fun BatchCleanGlassBar(
                 )
                 Text(
                     text = selectedSizeText,
-                    style = typography.bodySmall,
+                    style = typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                     color = colors.textSecondary
                 )
             }

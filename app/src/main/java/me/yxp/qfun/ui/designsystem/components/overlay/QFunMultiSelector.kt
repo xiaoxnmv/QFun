@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -24,12 +23,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -38,10 +39,9 @@ import me.yxp.qfun.R
 import me.yxp.qfun.ui.designsystem.components.chrome.QFunEmptyState
 import me.yxp.qfun.ui.designsystem.components.chrome.QFunLoadingState
 import me.yxp.qfun.ui.designsystem.components.lists.SelectionRow
-import me.yxp.qfun.ui.designsystem.components.primitives.QFunCard
+import me.yxp.qfun.ui.designsystem.components.lists.iosGroupedItems
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunChip
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunCountPill
-import me.yxp.qfun.ui.designsystem.components.primitives.QFunDivider
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunTextField
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 
@@ -53,7 +53,8 @@ data class SelectionOption(
 )
 
 /**
- * Reusable searchable multi-selector body with optional category filters (usable in full pages or sheets).
+ * Reusable searchable multi-selector body with optional category filters.
+ * Uses individually recycled [iosGroupedItems] with stable keys and contentTypes.
  */
 @Composable
 fun QFunMultiSelectorBody(
@@ -73,13 +74,17 @@ fun QFunMultiSelectorBody(
     var activeFilterIndex by remember { mutableIntStateOf(0) }
     val selectedOnlyIndex = categoryFilters.size + 1
     var filtered by remember(items) { mutableStateOf(items) }
+    val latestSelectedIds by rememberUpdatedState(selectedIds)
+    val latestOnSelectionChange by rememberUpdatedState(onSelectionChange)
+    val selectedFilterKey = if (activeFilterIndex == selectedOnlyIndex) selectedIds else Unit
 
-    LaunchedEffect(searchQuery, items, activeFilterIndex, selectedIds, categoryFilters) {
+    LaunchedEffect(searchQuery, items, activeFilterIndex, selectedFilterKey, categoryFilters) {
+        val selectionSnapshot = latestSelectedIds
         filtered = withContext(Dispatchers.Default) {
             items.filter { item ->
                 val matchesFilter = when {
                     activeFilterIndex == 0 -> true
-                    activeFilterIndex == selectedOnlyIndex -> item.id in selectedIds
+                    activeFilterIndex == selectedOnlyIndex -> item.id in selectionSnapshot
                     activeFilterIndex in 1..categoryFilters.size -> {
                         categoryFilters[activeFilterIndex - 1].second(item)
                     }
@@ -91,6 +96,13 @@ fun QFunMultiSelectorBody(
                     item.subtitle.contains(searchQuery, ignoreCase = true) ||
                     item.id.contains(searchQuery, ignoreCase = true)
             }
+        }
+    }
+
+    val toggleId: (String) -> Unit = remember {
+        { id ->
+            val current = latestSelectedIds
+            latestOnSelectionChange(if (id in current) current - id else current + id)
         }
     }
 
@@ -154,18 +166,18 @@ fun QFunMultiSelectorBody(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 QFunChip(text = "全选") {
-                    onSelectionChange(selectedIds + filtered.map { it.id })
+                    latestOnSelectionChange(latestSelectedIds + filtered.map { it.id })
                 }
                 QFunChip(text = "清空") {
-                    onSelectionChange(emptySet())
+                    latestOnSelectionChange(emptySet())
                 }
                 QFunChip(text = "反选") {
                     val visibleIds = filtered.map { it.id }.toSet()
-                    val next = selectedIds.toMutableSet()
+                    val next = latestSelectedIds.toMutableSet()
                     visibleIds.forEach { id ->
                         if (id in next) next.remove(id) else next.add(id)
                     }
-                    onSelectionChange(next)
+                    latestOnSelectionChange(next)
                 }
             }
             QFunCountPill(
@@ -186,47 +198,37 @@ fun QFunMultiSelectorBody(
                 modifier = Modifier.weight(1f)
             )
         } else {
-            val listContent: @Composable () -> Unit = {
+            val containerModifier = if (inOverlay) {
+                val borderColor = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = horizontalPadding)
+                    .clip(listShape)
+                    .border(0.5.dp, borderColor, listShape)
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = horizontalPadding)
+            }
+
+            Box(modifier = containerModifier) {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    itemsIndexed(filtered, key = { _, it -> it.id }) { index, item ->
-                        val isSelected = item.id in selectedIds
-                        if (index > 0) QFunDivider(startIndent = 16.dp)
+                    iosGroupedItems(
+                        items = filtered,
+                        key = { _, it -> it.id },
+                        contentType = "selection_option",
+                        dividerStartIndent = 16.dp
+                    ) { _, item, _ ->
                         SelectionRow(
                             title = item.title,
                             subtitle = item.subtitle,
-                            isSelected = isSelected,
-                            onClick = {
-                                val next = if (isSelected) selectedIds - item.id else selectedIds + item.id
-                                onSelectionChange(next)
-                            }
+                            isSelected = item.id in selectedIds,
+                            roleType = Role.Checkbox,
+                            onClick = { toggleId(item.id) }
                         )
                     }
-                }
-            }
-
-            if (inOverlay) {
-                val listBg = if (colors.isDark) Color.Black.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.30f)
-                val listBorder = if (colors.isDark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.08f)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = horizontalPadding)
-                        .clip(listShape)
-                        .background(listBg)
-                        .border(0.6.dp, listBorder, listShape)
-                ) {
-                    listContent()
-                }
-            } else {
-                QFunCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = horizontalPadding),
-                    shape = QFunTheme.shapes.card
-                ) {
-                    listContent()
                 }
             }
         }

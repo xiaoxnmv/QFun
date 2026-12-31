@@ -1,6 +1,6 @@
 # QFun UI 架构与开发指南
 
-面向开发者的 QFun Compose UI 速查参考，描述当前目录结构、核心机制、组件清单与扩展方式。具体色值、光学参数与尺寸以对应源码为准。
+面向开发者的 QFun Compose UI 速查参考，描述当前目录结构、120Hz 零离屏 iOS 渲染体系、组件清单与扩展方式。具体色值、参数与尺寸以对应源码为准。
 
 ---
 
@@ -12,10 +12,10 @@
 | --- | --- |
 | `activity/BaseComposeActivity.kt` | Compose 页面统一基类（Edge-to-Edge、稳定 Density、主题/背景/`UiStyleConfig` 同步与写入防抖） |
 | `utils/ui/` | 公共 UI 偏好与辅助：`UiPreferences`、`ThemeHelper`、`BackgroundHelper`、`HighlightUtils` |
-| `ui/designsystem/theme/` | 主题令牌与交互：`QFunColors`、`QFunTypography`、`QFunShapes`、`QFunSpacing`、`QFunMotion`、`QFunInteractions`、`UiStyleConfig`、`QFunTheme` |
-| `ui/designsystem/glass/` | 液态玻璃引擎：`GlassBackdrop`、`GlassCapability`、`GlassTokens`、`GlassSurface` |
+| `ui/designsystem/theme/` | iOS 系统主题令牌与零开销 `Modifier.Node` 交互：`QFunColors`、`QFunTypography`、`QFunShapes`、`QFunSpacing`、`QFunMotion`、`QFunInteractions`、`UiStyleConfig`、`QFunTheme` |
+| `ui/designsystem/glass/` | 渲染层级与宿主光学桥接：`GlassBackdrop`、`GlassCapability`、`GlassTokens`、`GlassSurface` |
 | `ui/designsystem/components/` | 通用组件：`primitives/`、`lists/`、`chrome/`、`overlay/`、`templates/` |
-| `ui/navigation/QFunNavigator.kt` | 轻量状态栈导航（`QFunNavigator` / `QFunNavHost`，含左滑返回手势） |
+| `ui/navigation/QFunNavigator.kt` | 轻量状态栈导航（`QFunNavigator` / `QFunNavHost`，含 iOS 视差推拉与左滑返回手势） |
 | `ui/host/` | 宿主弹窗桥接与参数契约：`HostUiBridge`、`QFunHostDialog`、`HostWindowBackdrop`、`HostDialogTemplates` |
 | `ui/feature/` | 业务页面：`home/`、`settings/`、`plugin/`、`storage/`、`crash/`、`appearance/`、`hostui/`、`config/{ConfigCatalog,pages,overlays}` |
 
@@ -27,31 +27,31 @@
 
 ---
 
-## 2. 渲染与光学体系
+## 2. 120Hz 零离屏渲染与分层体系
 
-- **三层 Backdrop（`GlassBackdrop.kt`）**：`QFunBackdropContainer` 划分为 Layer 0（背景：`LocalAmbientBackdrop`）、Layer 1（页面内容，`LocalQFunBackdrop = null`）、Layer 2（浮层：`LocalQFunBackdrop` 合成下层画面）。悬浮顶底栏、FAB、弹窗与抽屉**必须放在 Layer 2 槽位**，避免自采样循环；`QFunSwitch` 与 `QFunSegmentedControl` 等内部折射控件使用局部 `rememberLayerBackdrop()`。
-- **五级液态玻璃（`GlassTokens.kt` / `GlassSurface.kt`）**：按层级选用 `Panel`（常规卡片）、`StatusCard`（状态/总览主卡）、`TopBar`（折叠顶栏）、`FloatingBar`（搜索胶囊、圆钮、底栏、独立分段条）、`Overlay`（弹窗与悬浮抽屉）。卡片与容器优先使用 `QFunCard` / `QFunGlassSurface`。
-- **能力分级与降级收敛（`GlassCapability.kt`）**：硬件分级 `FULL_REFRACTION`（API 33+）/ `BLUR_ONLY`（API 31–32）/ `TRANSLUCENT_FALLBACK`（API 26–30 或用户关闭液态玻璃）。调用方统一读取语义属性 `usesBackdropCapture`、`usesOpticalRefraction`、`usesBlurOnly`、`usesHostLiveBackdrop`，不做裸枚举比对。
-- **动态圆角与超长卡片优化（`GlassSurface.kt`）**：`QFunGlassSurface` 将背景 `.qfunGlass(...)` 拆为独立兄弟节点并以 `key(shape)` 包裹（`TallGlassBackdropSlice` 同理用 `key(sliceShape)`），规避 `kyant0:backdrop` `DrawBackdropNode` 固定 `layoutLayerBlock` 导致的圆角裁剪滞后，同时保证前景内容与手势不中断、阴影不被外层裁切。超长卡片自动切换视口切片滞回渲染。
-- **宿主弹窗实时采样（`ui/host/`）**：`QFunHostCenterDialog` / `QFunHostBottomSheetDialog` 通过 `HostWindowBackdropController` 使用事件驱动（`OnDrawListener`）的后台线程双缓冲 `0.35×` `PixelCopy`（限频约 20fps、空闲零开销）采样宿主窗口，直接复用主界面的 `QFunGlassDialog` / `QFunGlassBottomSheet` 动效与手势；降级模式下跳过 `PixelCopy`。
+- **三层画布（`GlassBackdrop.kt`）**：`QFunBackdropContainer` 划分为 Layer 0（背景：默认纯正 iOS System Grouped 画布，浅色 `#F2F2F7` / 深色 `#000000`，零位图加载、零后台无限帧重绘）、Layer 1（页面内容，`LocalQFunBackdrop = null`）、Layer 2（固定顶底栏、FAB 与浮层）。`captureContentBackdrop` 默认 `false`，避免滚动时逐帧重采全屏 `layerBackdrop(contentBackdrop)`；`LocalIsGroupedCanvas` 告知子组件是否位于标准系统分组画布。动态极光仅在用户主动切换且 `motionSpeed != Off` 时运行动画。
+- **零离屏滚动卡片（`GlassSurface.kt`）**：`GlassTier.Panel` 与 `GlassTier.StatusCard`（`QFunCard`、`QFunSection`、`QFunStatusCard`、`QFunGlassSurface`）在滚动层始终走原生轻量 iOS 分组卡片表面，已彻底移除滚动中的实时 `drawBackdrop`（AGSL `lens` / `blur` / `colorControls` / `Shadow`）、`TallGlassBackdropSlice`、`onGloballyPositioned` 滚动死循环与 `key(sliceShape)` 节点重建。固定顶底栏/浮层在无 live backdrop 时渲染轻量半透明 iOS 表面（0 着色器开销）。
+- **光学能力分级（`GlassCapability.kt`）**：`FULL_REFRACTION`（API 33+）/ `BLUR_ONLY`（API 31–32）/ `TRANSLUCENT_FALLBACK`（API 26–30 或用户关闭液态玻璃），主要服务于宿主弹窗实时 `PixelCopy` 背景与可调校的 `GlassTokens.specFor(...)`。
+- **延迟读取滚动进度（`QFunLargeTitle.kt` / `QFunScaffolds.kt`）**：`QFunLargeTitleScaffold`、`QFunCollapsibleNavBar` 与 `QFunLargeTitleHeader` 统一接收 `collapseProgressProvider: () -> Float`，仅在 `drawBehind` 与 `graphicsLayer` 中读取，滑动时 0 像素触发整页或 `LazyColumn` 重组。
+- **宿主弹窗实时采样（`ui/host/`）**：`QFunHostCenterDialog` / `QFunHostBottomSheetDialog` 通过 `HostWindowBackdropController` 使用事件驱动（`OnDrawListener`）的后台双缓冲 `0.35×` `PixelCopy`（限频约 20fps、空闲零开销），直接复用 `QFunGlassDialog` / `QFunGlassBottomSheet` 动效与手势；降级模式下跳过 `PixelCopy`。
 
 ---
 
-## 3. 主题、圆角与界面调校
+## 3. 主题、排版、圆角与界面调校
 
-- **统一令牌**：统一通过 `QFunTheme.{colors,typography,shapes,spacing,style}` 读取设计令牌；数值类文本使用 `tnum` 等宽特性；暗色玻璃上的强调前景色读取 `colors.accentContent`（随强调色预设动态切换），不写死色值，也不靠抬高玻璃不透明度凑对比度。
-- **统一圆角（`QFunShapes.kt`）**：全站圆角收敛至 `com.kyant.shapes`（`RoundedRectangle` / `Capsule` / `UnevenRoundedRectangle`），支持连续曲率与标准圆弧两种风格及同心缩放（`QFunShapes.from` / `scaled()` / `uneven()`）。`ui/` 下禁止混用 Material `RoundedCornerShape`。
-- **界面调校与持久化**：`UiStyleConfig` / `LocalUiStyleConfig` 收口液态玻璃开关、模糊/通透/折射倍率、圆角风格与大小、7 档强调色预设及 4 档动画节奏（联动 `QFunMotion.durationScale`）。`QFunAppearanceSection` 提供统一「界面调校」入口，跳入二级页 `UiTuningPage`（首页 / 设置工具页 / 脚本管理页三栈共用）。
-- **偏好与壁纸路径**：`UiPreferences` 统一解析 `SharedPreferences`（读写直通，不做重复读缓存）；`BaseComposeActivity` 在拖动滑条调参时对磁盘写入做 `220ms` 防抖，并在 `onPause` / `onDestroy` 补刷落盘。自定义背景图存放在宿主 `global/ui/custom_bg.jpg`（独立进程 `<filesDir>/ui/custom_bg.jpg`）。
+- **iOS 系统配色（`QFunColors.kt`）**：浅色 System Grouped `#F2F2F7` / Elevated Card `#FFFFFF` / Secondary `#E5E5EA` / Separator `0.5dp` `#3C3C433D` / Blue `#007AFF`；深色 OLED `#000000` / Elevated Card `#1C1C1E` / Secondary `#2C2C2E` / Separator `#54545852` / Blue `#0A84FF`。暗色强调前景色读取 `colors.accentContent`，数值文本使用 `tnum` 等宽特性。
+- **iOS 排版（`QFunTypography.kt`）**：34sp Bold 大标题随滚动丝滑折叠为 44dp 居中 17sp SemiBold 导航栏标题 + 轻薄半透明底与 `0.5dp` 底部分割线；行标题 16sp、脚注 13sp。
+- **统一圆角（`QFunShapes.kt`）**：全站圆角收敛至 `com.kyant.shapes`（`RoundedRectangle` / `Capsule` / `UnevenRoundedRectangle`），支持连续曲率与标准圆弧及同心缩放（`QFunShapes.from` / `scaled()` / `uneven()`）。`ui/` 下禁用 Material `RoundedCornerShape`。
+- **界面调校与持久化**：`UiStyleConfig` / `LocalUiStyleConfig` 收口液态玻璃开关、光学倍率、圆角风格与大小、7 档强调色预设及 4 档动画节奏。`BaseComposeActivity` 对滑动调参写入做 `220ms` 防抖，并在 `onPause` / `onDestroy` 补刷落盘。自定义背景图位于宿主 `global/ui/custom_bg.jpg`（独立进程 `<filesDir>/ui/custom_bg.jpg`）。
 
 ---
 
 ## 4. 视觉与交互规范
 
-- **无水波纹反馈**：`ui/` 下禁用 Material `ripple(...)`。点击统一传 `indication = null`，卡片/按钮/胶囊用 `Modifier.qfunSpatialPress(shape = ...)`，列表行用 `Modifier.qfunRowGleam()`；普通点击调 `QFunHaptics.tick`，错误或危险确认调 `QFunHaptics.confirm`。
-- **浮层防双层玻璃**：`QFunDialogSurface` 与 `QFunSheetSurface` 会提供 `LocalInGlassOverlay provides true`，其中的 `QFunCard`、`QFunSection`、`QFunMultiSelectorBody` 自动退化为轻量内凹容器；不要在浮层内再手动套 `GlassTier.Panel` / `Overlay`。
-- **顶栏与搜索**：页面统一使用 `QFunLargeTitleScaffold` + `QFunLargeTitleHeader` + `rememberCollapseProgress`；不要给悬浮玻璃控件包一层会裁切外阴影的 `expandHorizontally` / `shrinkHorizontally`。
-- **行状态微标与图标**：`GroupedFeatureRow` 通过 `isAvailable` 与 `isNeedRestart` 渲染独立微标（`不可用` / `需重启`），不拼在描述末尾。UI 图标统一采用 `24dp` 极简单色线性矢量 XML（`1.85–2.0` 圆头描边、纯白着色通道，由 `QFunTheme.colors` 实时适配亮/暗模式）；分类与工具入口使用中性单色微透玻璃徽章 `QFunSquircleBadge` / `QFunDrawableBadge`（仅在明确状态语义时传 `tint`），宿主悬浮球图标 `ic_float_ball.xml` 保持独立原样。
+- **零开销 `Modifier.Node` 按压反馈（`QFunInteractions.kt`）**：`ui/` 下禁用 Material `ripple(...)`，并已消除热路径 `Modifier.composed` 与空闲态动画协程。卡片/按钮/胶囊使用 `Modifier.qfunSpatialPress(shape = ...)`，列表行使用 `Modifier.qfunRowGleam()`（模拟 iOS `UITableViewCell` 按压高亮，拖动超过 `touchSlop` 立即取消）；普通点击调 `QFunHaptics.tick`，确认/错误调 `QFunHaptics.confirm`。
+- **iOS 分组列表与虚拟化（`SettingRows.kt`）**：静态短分组使用 `QFunSection`；长动态列表（功能详情页、搜索结果、存储目录、多选列表）统一使用 `LazyListScope.iosGroupedItems(...)` + `QFunGroupedRowContainer` + 稳定 `key` 与 `contentType`，在保持无缝内嵌分组视觉的同时完整保留行级回收复用。
+- **图标徽章与控件**：分类与工具入口使用饱满的 iOS 连续圆角纯色图标徽章 `QFunSquircleBadge` / `QFunDrawableBadge`（白描边线性矢量 XML），宿主悬浮球图标 `ic_float_ball.xml` 保持独立原样。`QFunSwitch` 采用标准 `51×31dp` iOS 绿轨开关（`#34C759` / `#30D158`），全程零离屏开销。`QFunSegmentedControl` 采用原生轻量 iOS 滑块分段控件。
+- **浮层与弹窗**：`QFunDialogSurface`（居中圆角弹窗）与 `QFunSheetSurface`（底部停靠表单，含顶部抓手条与下拉橡皮筋关闭）提供 `LocalInGlassOverlay provides true`，内部卡片自动切换为轻量内凹分组色调。
 
 ---
 
@@ -59,73 +59,58 @@
 
 | 类别 | 组件 | 层级 / 备注 |
 | --- | --- | --- |
-| **Primitives** | `QFunButton`、`QFunCompactButton`、`QFunSwitch`、`QFunSlider`、`QFunSegmentedControl`、`QFunChip`、`QFunCountPill`、`QFunDivider`、`QFunSpinner`、`QFunCard`、`QFunStatusCard`、`QFunTextField`、`QFunSquircleBadge`、`QFunDrawableBadge` | Layer 1 或浮层内；卡片内分段条传 `embedded = true` |
-| **Lists** | `QFunSection`、`SettingRow`、`SwitchRow`、`ActionRow`、`GroupedFeatureRow`、`SelectionRow`、`InputRow`、`DropdownRow`、`QFunAppearanceSection` | 放入 `QFunSection` 内使用 |
-| **Chrome** | `QFunCollapsibleNavBar`、`QFunLargeTitleHeader`、`QFunGlassCircleAction`、`FloatingLiquidTabBar`、`ScrollToTopFab`、`QFunEmptyState`、`QFunLoadingState`、`QFunPullRefreshBox` | 悬浮顶底栏与 FAB 须在 Layer 2 |
-| **Overlays** | `QFunDialogSurface`、`QFunSheetSurface`、`LocalInGlassOverlay`、`QFunGlassDialogHost`、`QFunGlassSheetHost`、`QFunGlassDialog`、`QFunGlassBottomSheet`、`QFunConfirmDialog`、`QFunTextInputDialog`、`QFunMultiSelectorBody` | Host / Dialog / Sheet 须在 Layer 2 |
-| **Templates & Nav** | `QFunLargeTitleScaffold`、`ConfigPageScaffold`、`ConfigSheetScaffold`、`ConfigDialogScaffold`、`QFunNavigator` / `QFunNavHost` | 页面骨架与栈内转场 |
+| **Primitives** | `QFunButton`、`QFunCompactButton`、`QFunSwitch`、`QFunSlider`、`QFunSegmentedControl`、`QFunChip`、`QFunCountPill`、`QFunDivider`、`QFunSpinner`、`QFunCard`、`QFunStatusCard`、`QFunTextField`、`QFunSquircleBadge`、`QFunDrawableBadge` | Layer 1 或浮层内；全部零离屏开销 |
+| **Lists** | `QFunSection`、`QFunSectionHeader`、`QFunSectionFooter`、`QFunGroupedRowContainer`、`iosGroupedItems`、`SettingRow`、`SwitchRow`、`ActionRow`、`GroupedFeatureRow`、`SelectionRow`、`InputRow`、`DropdownRow`、`QFunAppearanceSection` | 长列表优先 `iosGroupedItems` |
+| **Chrome** | `QFunCollapsibleNavBar`、`QFunLargeTitleHeader`、`QFunGlassCircleAction`、`FloatingLiquidTabBar`、`ScrollToTopFab`、`QFunEmptyState`、`QFunLoadingState`、`QFunPullRefreshBox` | 顶栏与底栏在 Layer 2；传入 `collapseProgressProvider` |
+| **Overlays** | `QFunDialogSurface`、`QFunSheetSurface`、`LocalInGlassOverlay`、`QFunGlassDialogHost`、`QFunGlassSheetHost`、`QFunGlassDialog`、`QFunGlassBottomSheet`、`QFunConfirmDialog`、`QFunTextInputDialog`、`QFunMultiSelectorBody` | Host / Dialog / Sheet 位于 Layer 2 |
+| **Templates & Nav** | `QFunLargeTitleScaffold`、`ConfigPageScaffold`、`ConfigSheetScaffold`、`ConfigDialogScaffold`、`QFunNavigator` / `QFunNavHost` | 页面骨架与 iOS 推拉转场 |
 
 ---
 
 ## 6. 常见扩展做法
 
-### 新增 Hook 配置
-
-按复杂度声明 `configPresentation`：`DIALOG`（1–2 字段，`ConfigDialogScaffold`）、`SHEET`（开关/单选/短列表，`ConfigSheetScaffold`）、`PAGE`（多分组或复杂预览，`ConfigPageScaffold`）。页面放 `ui/feature/config/pages/`，抽屉与弹窗放 `ui/feature/config/overlays/`，在 `ConfigCatalog.kt` 注册：
-
-```kotlin
-object MyFeatureHook : BaseClickableHookItem<MyFeatureConfig>(MyFeatureConfig.serializer()) {
-    override val defaultConfig = MyFeatureConfig()
-    override val configPresentation = ConfigPresentation.SHEET
-}
-
-// ConfigCatalog.kt
-Entry(MyFeatureHook) { _, onClose ->
-    MyFeatureConfigSheet(
-        currentConfig = MyFeatureHook.config,
-        onSave = { MyFeatureHook.updateConfig(it); onClose() },
-        onDismiss = onClose
-    )
-}
-```
-
-### 新增页面、路由与 Activity
-
-独立 Activity 继承 `BaseComposeActivity` 并调用 `setQFunContent { ... }`。页面内路由使用 `rememberQFunNavigator` + `QFunNavHost`：
+### 新增页面模板
 
 ```kotlin
 val listState = rememberLazyListState()
-val collapseProgress by rememberCollapseProgress(listState)
+val collapseProgress = rememberCollapseProgress(listState)
+val collapseProvider: () -> Float = remember(collapseProgress) { { collapseProgress.value } }
 
 QFunLargeTitleScaffold(
     title = "页面标题",
-    collapseProgress = collapseProgress,
+    collapseProgressProvider = collapseProvider,
     showBackButton = true,
     onBackClick = onBack,
     floatingBottomContent = { /* 底栏 / FAB（Layer 2） */ },
     overlays = { /* 弹窗 / 抽屉（Layer 2） */ }
 ) { contentPadding ->
     LazyColumn(state = listState, contentPadding = contentPadding) {
-        item(key = "title") {
-            QFunLargeTitleHeader(title = "页面标题", badgeText = "4/12", collapseProgress = collapseProgress)
+        item(key = "title", contentType = "large_title") {
+            QFunLargeTitleHeader(
+                title = "页面标题",
+                badgeText = "4/12",
+                collapseProgressProvider = collapseProvider
+            )
         }
-        item(key = "group") {
-            QFunSection(title = "分组") {
-                ActionRow(title = "示例项", onClick = onItemClick)
-            }
+        iosGroupedItems(
+            items = rows,
+            key = { _, item -> item.id },
+            contentType = "row",
+            dividerStartIndent = 16.dp
+        ) { _, item, _ ->
+            ActionRow(title = item.title, onClick = { onItemClick(item.id) })
         }
     }
 }
 ```
 
+### 新增 Hook 配置
+
+按复杂度声明 `configPresentation`：`DIALOG`（`ConfigDialogScaffold`）、`SHEET`（`ConfigSheetScaffold`）、`PAGE`（`ConfigPageScaffold`）。页面放 `ui/feature/config/pages/`，抽屉与弹窗放 `ui/feature/config/overlays/`，在 `ConfigCatalog.kt` 注册。
+
 ### 拉起宿主弹窗
 
-统一调用 `HostUiBridge`：`showSingleChoice`、`showTextInput`、`showNumberInput`、`showMuteDurationInput`、`showMultiTextEdit`、`showProgress`、`showTroopManagement`、`showPluginMenuSheet`。扩展新宿主面板时，界面写在 `ui/feature/hostui/`（外包 `QFunSheetSurface` / `QFunDialogSurface`），纯 Kotlin 参数契约放 `HostUiBridge.kt` 并提供门面方法。
-
-### 多选列表与图标
-
-- **多选筛选**：复用 `QFunMultiSelectorBody(items, isLoading, selectedIds, onSelectionChange, categoryFilters = ...)`；全页传 `horizontalPadding = 16.dp`，抽屉内传 `0.dp`。
-- **新增图标**：矢量 XML 放入 `app/src/main/res/drawable/`；如需徽章样式，在 `QFunIconBadge.kt` 的 `QFunBadgeGlyph`、`iconResForGlyph`、`badgeColorFor` 中登记。
+统一调用 `HostUiBridge`：`showSingleChoice`、`showTextInput`、`showNumberInput`、`showMuteDurationInput`、`showMultiTextEdit`、`showProgress`、`showTroopManagement`、`showPluginMenuSheet`。
 
 ---
 
@@ -133,8 +118,11 @@ QFunLargeTitleScaffold(
 
 - [ ] `ui/` 下无 `ripple(`、无 `RoundedCornerShape`、无硬编码 `#66B2FF` / `#70B8FF`（仅 `UiStyleConfig` / `QFunColors` 允许定义预设）。
 - [ ] `hook/`、`plugin/` 无 `ui.feature` 依赖；`ui/designsystem/` 无 `hook` / `conf` / `ui.feature` 依赖；浮层与悬浮底栏/FAB 位于 Layer 2。
-- [ ] 改动文件 0 Kotlin 编译警告，构建与测试通过：
+- [ ] `ui/` 下热路径无 `Modifier.composed`、无 `TallGlassBackdropSlice`、无 scrolling card 上的实时 `drawBackdrop`。
+- [ ] 所有修改的 UI 文件 0 Kotlin 编译警告，构建与单元测试通过：
   ```powershell
-  ./gradlew.bat :app:compileDebugKotlin :app:testDebugUnitTest :app:assembleRelease --console=plain
+  $env:JAVA_HOME = "C:\Settings\Environment\JAVA\java21.0.12"
+  $env:GRADLE_USER_HOME = "E:\Cache\gradle"
+  .\gradlew.bat :app:compileDebugKotlin :app:testDebugUnitTest :app:assembleDebug --no-watch-fs --offline
   ```
-- [ ] Release 包 `app/build/outputs/apk/release/app-release.apk` 经 `apksigner verify` 确认 v2 签名有效，经 `aapt2 dump resources` 确认 `Package name=me.yxp.qfun id=44`。
+- [ ] 如打包 Release：`app/build/outputs/apk/release/app-release.apk` 经 `apksigner verify` 确认 v2 签名有效，经 `aapt2 dump resources` 确认 `Package name=me.yxp.qfun id=44`。

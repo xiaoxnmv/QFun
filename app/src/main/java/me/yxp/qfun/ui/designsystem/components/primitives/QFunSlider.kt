@@ -38,8 +38,8 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Tactile iOS-style continuous slider with optional step snapping, default value tick marker,
- * haptic feedback on step changes, and subtle thumb scale lift during drag.
+ * Authentic iOS UISlider with 4dp track, 26dp crisp white knob, step snapping,
+ * default tick marker, and subtle haptic feedback.
  */
 @Composable
 fun QFunSlider(
@@ -55,8 +55,8 @@ fun QFunSlider(
     val colors = QFunTheme.colors
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val thumbSize = 22.dp
-    val trackHeight = 6.dp
+    val thumbSize = 26.dp
+    val trackHeight = 4.dp
     val thumbSizePx = with(density) { thumbSize.toPx() }
 
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
@@ -69,20 +69,12 @@ fun QFunSlider(
     var isDragging by remember { mutableStateOf(false) }
 
     val thumbScale by animateFloatAsState(
-        targetValue = if (isDragging) 1.14f else 1.0f,
+        targetValue = if (isDragging) 1.08f else 1.0f,
         animationSpec = QFunMotion.fastTween(),
         label = "sliderThumbScale"
     )
-    val trackColor = if (colors.isDark) {
-        Color.White.copy(alpha = 0.18f)
-    } else {
-        Color.Black.copy(alpha = 0.10f)
-    }
-    val markerColor = if (colors.isDark) {
-        Color.White.copy(alpha = 0.44f)
-    } else {
-        Color.Black.copy(alpha = 0.24f)
-    }
+    val trackColor = if (colors.isDark) Color(0x3D767680) else Color(0x24787880)
+    val markerColor = if (colors.isDark) Color.White.copy(alpha = 0.42f) else Color.Black.copy(alpha = 0.22f)
 
     fun emitFromFraction(rawFraction: Float) {
         val rawValue = valueRange.start + rawFraction.coerceIn(0f, 1f) * span
@@ -93,8 +85,7 @@ fun QFunSlider(
         } else {
             rawValue.coerceIn(valueRange.start, valueRange.endInclusive)
         }
-        val prev = latestValue
-        if (abs(next - prev) > 0.0001f) {
+        if (abs(next - latestValue) > 0.0001f) {
             if (step != null && step > 0f) {
                 QFunHaptics.tick(haptic)
             }
@@ -121,23 +112,20 @@ fun QFunSlider(
                         Modifier
                             .pointerInput(valueRange, usablePx) {
                                 detectTapGestures { offset ->
-                                    val f = (offset.x - thumbSizePx / 2f) / usablePx
-                                    emitFromFraction(f)
+                                    emitFromFraction((offset.x - thumbSizePx / 2f) / usablePx)
                                 }
                             }
                             .pointerInput(valueRange, usablePx) {
                                 detectHorizontalDragGestures(
                                     onDragStart = { offset ->
                                         isDragging = true
-                                        val f = (offset.x - thumbSizePx / 2f) / usablePx
-                                        emitFromFraction(f)
+                                        emitFromFraction((offset.x - thumbSizePx / 2f) / usablePx)
                                     },
                                     onDragEnd = { isDragging = false },
                                     onDragCancel = { isDragging = false },
                                     onHorizontalDrag = { change, _ ->
                                         change.consume()
-                                        val f = (change.position.x - thumbSizePx / 2f) / usablePx
-                                        emitFromFraction(f)
+                                        emitFromFraction((change.position.x - thumbSizePx / 2f) / usablePx)
                                     }
                                 )
                             }
@@ -186,10 +174,15 @@ fun QFunSlider(
                         scaleY = thumbScale
                     }
                     .size(thumbSize)
-                    .shadow(4.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.22f))
+                    .shadow(
+                        elevation = if (colors.isDark) 3.dp else 4.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = 0.16f),
+                        spotColor = Color.Black.copy(alpha = 0.18f)
+                    )
                     .clip(CircleShape)
                     .background(Color.White)
-                    .border(0.6.dp, Color.Black.copy(alpha = 0.08f), CircleShape)
+                    .border(0.5.dp, Color.Black.copy(alpha = 0.06f), CircleShape)
             )
         }
     }

@@ -1,13 +1,12 @@
 package me.yxp.qfun.ui.feature.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -142,14 +141,17 @@ private fun UpdateLogSheetContent(state: UpdateLogState) {
             }
 
             else -> {
-                Column(
+                LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .heightIn(max = 420.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    state.logs.forEach { (version, detail) ->
+                    items(
+                        items = state.logs,
+                        key = { (version, _) -> version },
+                        contentType = { "update_log_entry" }
+                    ) { (version, detail) ->
                         QFunSection(title = version) {
                             Text(
                                 text = detail,

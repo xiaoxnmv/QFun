@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -44,8 +43,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.yxp.qfun.R
+import me.yxp.qfun.ui.designsystem.components.primitives.QFunBadgeGlyph
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunDivider
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunSegmentedControl
+import me.yxp.qfun.ui.designsystem.components.primitives.QFunSquircleBadge
 import me.yxp.qfun.ui.designsystem.glass.GlassCapability
 import me.yxp.qfun.ui.designsystem.theme.QFunHaptics
 import me.yxp.qfun.ui.designsystem.theme.QFunMotion
@@ -55,7 +56,7 @@ import me.yxp.qfun.utils.ui.BackgroundHelper
 import me.yxp.qfun.utils.ui.ThemeHelper
 
 /**
- * Shared VisionOS appearance & visual wallpaper gallery card used across Home, SettingsTools,
+ * Shared iOS appearance & background gallery card used across Home, SettingsTools,
  * and PluginManage.
  */
 @Composable
@@ -74,6 +75,7 @@ fun QFunAppearanceSection(
 ) {
     val colors = QFunTheme.colors
     val haptic = LocalHapticFeedback.current
+    val themeOptions = remember(autoThemeLabel) { listOf(autoThemeLabel, "浅色", "深色") }
 
     QFunSection(
         title = sectionTitle,
@@ -86,25 +88,16 @@ fun QFunAppearanceSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_glyph_palette),
-                    contentDescription = null,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(17.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "主题模式",
-                    style = QFunTheme.typography.titleSmall,
-                    color = colors.textPrimary
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "主题模式",
+                style = QFunTheme.typography.titleSmall,
+                color = colors.textPrimary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
             QFunSegmentedControl(
-                options = listOf(autoThemeLabel, "浅色", "深色"),
+                options = themeOptions,
                 selectedIndex = when (themeMode) {
                     ThemeHelper.MODE_LIGHT -> 1
                     ThemeHelper.MODE_DARK -> 2
@@ -127,50 +120,62 @@ fun QFunAppearanceSection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_glyph_media),
-                    contentDescription = null,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(17.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "背景风格",
-                    style = QFunTheme.typography.titleSmall,
-                    color = colors.textPrimary
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "背景风格",
+                style = QFunTheme.typography.titleSmall,
+                color = colors.textPrimary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 BackdropPreviewTile(
-                    label = "默认壁纸",
+                    label = "系统分组",
                     selected = backgroundMode == BackgroundHelper.MODE_WALLPAPER,
+                    useDarkLabelScrim = false,
                     onClick = {
                         QFunHaptics.tick(haptic)
                         onBackgroundModeSelect(BackgroundHelper.MODE_WALLPAPER)
                     },
                     modifier = Modifier.weight(1f)
                 ) {
-                    Image(
-                        painter = painterResource(
-                            if (colors.isDark) R.drawable.bg_liquid_dark else R.drawable.bg_liquid_light
-                        ),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    // Clean mini iOS Inset Grouped preview
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(if (colors.isDark) Color(0xFF000000) else Color(0xFFF2F2F7))
+                            .padding(horizontal = 10.dp, vertical = 12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(18.dp)
+                                    .clip(QFunTheme.shapes.scaled(5.dp))
+                                    .background(if (colors.isDark) Color(0xFF1C1C1E) else Color.White)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(26.dp)
+                                    .clip(QFunTheme.shapes.scaled(5.dp))
+                                    .background(if (colors.isDark) Color(0xFF1C1C1E) else Color.White)
+                            )
+                        }
+                    }
                 }
 
                 BackdropPreviewTile(
                     label = "动态极光",
                     selected = backgroundMode == BackgroundHelper.MODE_AURORA,
+                    useDarkLabelScrim = true,
                     onClick = {
                         QFunHaptics.tick(haptic)
                         onBackgroundModeSelect(BackgroundHelper.MODE_AURORA)
@@ -183,14 +188,13 @@ fun QFunAppearanceSection(
                             .drawBehind {
                                 val s = size
                                 if (s.minDimension <= 0f) return@drawBehind
-                                drawRect(
-                                    brush = Brush.verticalGradient(
-                                        listOf(colors.canvasTop, colors.canvas, colors.canvasBottom)
-                                    )
-                                )
+                                val baseTop = if (colors.isDark) Color(0xFF070C1B) else Color(0xFFD5E4FA)
+                                val baseMid = if (colors.isDark) Color(0xFF0A0F22) else Color(0xFFE2E0FA)
+                                val baseBot = if (colors.isDark) Color(0xFF050A16) else Color(0xFFD0EEF6)
+                                drawRect(brush = Brush.verticalGradient(listOf(baseTop, baseMid, baseBot)))
                                 drawCircle(
                                     brush = Brush.radialGradient(
-                                        listOf(colors.canvasAccentTop.copy(alpha = 0.78f), Color.Transparent),
+                                        listOf(colors.canvasAccentTop.copy(alpha = 0.72f), Color.Transparent),
                                         center = Offset(s.width * 0.25f, s.height * 0.22f),
                                         radius = s.maxDimension * 0.65f
                                     ),
@@ -199,21 +203,12 @@ fun QFunAppearanceSection(
                                 )
                                 drawCircle(
                                     brush = Brush.radialGradient(
-                                        listOf(colors.canvasAccentMid.copy(alpha = 0.70f), Color.Transparent),
+                                        listOf(colors.canvasAccentMid.copy(alpha = 0.64f), Color.Transparent),
                                         center = Offset(s.width * 0.80f, s.height * 0.55f),
                                         radius = s.maxDimension * 0.60f
                                     ),
                                     radius = s.maxDimension * 0.60f,
                                     center = Offset(s.width * 0.80f, s.height * 0.55f)
-                                )
-                                drawCircle(
-                                    brush = Brush.radialGradient(
-                                        listOf(colors.canvasAccentBottom.copy(alpha = 0.62f), Color.Transparent),
-                                        center = Offset(s.width * 0.25f, s.height * 0.86f),
-                                        radius = s.maxDimension * 0.58f
-                                    ),
-                                    radius = s.maxDimension * 0.58f,
-                                    center = Offset(s.width * 0.25f, s.height * 0.86f)
                                 )
                             }
                     )
@@ -244,9 +239,7 @@ fun QFunAppearanceSection(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .background(
-                                    if (colors.isDark) Color(0x28FFFFFF) else Color(0x16101E38)
-                                ),
+                                .background(if (colors.isDark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -254,7 +247,7 @@ fun QFunAppearanceSection(
                                 contentDescription = null,
                                 tint = colors.textSecondary,
                                 modifier = Modifier
-                                    .padding(bottom = 14.dp)
+                                    .padding(bottom = 16.dp)
                                     .size(22.dp)
                             )
                         }
@@ -266,7 +259,7 @@ fun QFunAppearanceSection(
         AnimatedVisibility(
             visible = backgroundMode == BackgroundHelper.MODE_CUSTOM,
             enter = expandVertically(
-                animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 440f)
             ) + fadeIn(QFunMotion.standardTween()),
             exit = shrinkVertically(QFunMotion.fastTween()) + fadeOut(QFunMotion.fastTween())
         ) {
@@ -288,9 +281,10 @@ fun QFunAppearanceSection(
                 style.isDefault -> "默认"
                 else -> "已自定义"
             }
-            QFunDivider(startIndent = 16.dp)
+            QFunDivider(startIndent = 60.dp)
             ActionRow(
                 title = "界面调校",
+                leadingContent = { QFunSquircleBadge(QFunBadgeGlyph.Palette) },
                 valueText = summary,
                 onClick = onOpenUiTuning
             )
@@ -309,14 +303,14 @@ private fun BackdropPreviewTile(
 ) {
     val colors = QFunTheme.colors
     val shape = QFunTheme.shapes.innerCard
-    val borderColor = if (selected) colors.accent else colors.glassBorder
-    val borderWidth = if (selected) 2.dp else 0.8.dp
+    val borderColor = if (selected) colors.accent else colors.divider
+    val borderWidth = if (selected) 2.dp else 0.5.dp
     val labelColor = if (useDarkLabelScrim) Color.White else colors.textPrimary
 
     Box(
         modifier = modifier
-            .qfunSpatialPress(enabled = true, pressedScale = 0.94f, shape = shape)
-            .height(96.dp)
+            .qfunSpatialPress(enabled = true, pressedScale = 0.95f, shape = shape)
+            .height(92.dp)
             .clip(shape)
             .border(borderWidth, borderColor, shape)
             .clickable(
@@ -336,7 +330,7 @@ private fun BackdropPreviewTile(
                             brush = Brush.verticalGradient(
                                 0f to Color.Transparent,
                                 0.52f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = 0.58f)
+                                1f to Color.Black.copy(alpha = 0.56f)
                             )
                         )
                     }
@@ -348,13 +342,13 @@ private fun BackdropPreviewTile(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(6.dp)
-                    .size(19.dp)
+                    .size(18.dp)
                     .clip(CircleShape)
                     .background(colors.accent)
                     .border(1.2.dp, Color.White, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                CheckmarkIcon(tint = Color.White, modifier = Modifier.size(11.dp))
+                CheckmarkIcon(tint = Color.White, modifier = Modifier.size(10.dp))
             }
         }
 
@@ -362,7 +356,7 @@ private fun BackdropPreviewTile(
             text = label,
             style = QFunTheme.typography.labelSmall.copy(
                 fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
             ),
             color = labelColor,
             maxLines = 1,

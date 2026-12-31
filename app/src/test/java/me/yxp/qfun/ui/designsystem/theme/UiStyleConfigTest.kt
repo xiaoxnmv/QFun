@@ -71,4 +71,34 @@ class UiStyleConfigTest {
         assertEquals(UiAccentPreset.Blue, UiAccentPreset.fromKey(-1))
         assertEquals(UiMotionSpeed.Standard, UiMotionSpeed.fromKey(42))
     }
+
+    @Test
+    fun iosPaletteMatchesSystemGroupedColors() {
+        assertEquals(0xFFF2F2F7L, LightQFunColors.canvas.value.shr(32).toLong() and 0xFFFFFFFFL)
+        assertEquals(0xFFFFFFFFL, LightQFunColors.surface.value.shr(32).toLong() and 0xFFFFFFFFL)
+        assertEquals(0xFF000000L, DarkQFunColors.canvas.value.shr(32).toLong() and 0xFFFFFFFFL)
+        assertEquals(0xFF1C1C1EL, DarkQFunColors.surface.value.shr(32).toLong() and 0xFFFFFFFFL)
+        assertEquals(0xFF007AFFL, LightQFunColors.accent.value.shr(32).toLong() and 0xFFFFFFFFL)
+        assertEquals(0xFF0A84FFL, DarkQFunColors.accent.value.shr(32).toLong() and 0xFFFFFFFFL)
+    }
+
+    @Test
+    fun groupedPositionClassifiesSingleAndMultiRows() {
+        assertEquals(
+            me.yxp.qfun.ui.designsystem.components.lists.QFunGroupedPosition.Single,
+            me.yxp.qfun.ui.designsystem.components.lists.groupedPositionOf(0, 1)
+        )
+        assertEquals(
+            me.yxp.qfun.ui.designsystem.components.lists.QFunGroupedPosition.First,
+            me.yxp.qfun.ui.designsystem.components.lists.groupedPositionOf(0, 3)
+        )
+        assertEquals(
+            me.yxp.qfun.ui.designsystem.components.lists.QFunGroupedPosition.Middle,
+            me.yxp.qfun.ui.designsystem.components.lists.groupedPositionOf(1, 3)
+        )
+        assertEquals(
+            me.yxp.qfun.ui.designsystem.components.lists.QFunGroupedPosition.Last,
+            me.yxp.qfun.ui.designsystem.components.lists.groupedPositionOf(2, 3)
+        )
+    }
 }

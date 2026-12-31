@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -30,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -42,20 +45,171 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.yxp.qfun.R
 import me.yxp.qfun.ui.designsystem.components.overlay.LocalInGlassOverlay
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunCard
+import me.yxp.qfun.ui.designsystem.components.primitives.QFunDivider
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunSwitch
 import me.yxp.qfun.ui.designsystem.components.primitives.QFunTextField
+import me.yxp.qfun.ui.designsystem.glass.LocalIsGroupedCanvas
 import me.yxp.qfun.ui.designsystem.theme.QFunHaptics
 import me.yxp.qfun.ui.designsystem.theme.QFunMotion
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 import me.yxp.qfun.ui.designsystem.theme.qfunRowGleam
 
 /**
- * VisionOS Inset Grouped section card with optional trailing header slot and crisp atmospheric typography.
+ * Position of a lazily recycled row inside an iOS Inset Grouped section.
+ */
+enum class QFunGroupedPosition {
+    Single,
+    First,
+    Middle,
+    Last
+}
+
+fun groupedPositionOf(index: Int, count: Int): QFunGroupedPosition = when {
+    count <= 1 -> QFunGroupedPosition.Single
+    index == 0 -> QFunGroupedPosition.First
+    index == count - 1 -> QFunGroupedPosition.Last
+    else -> QFunGroupedPosition.Middle
+}
+
+@Composable
+fun qfunGroupedRowShape(position: QFunGroupedPosition): Shape {
+    val shapes = QFunTheme.shapes
+    val r = shapes.cardCornerDp
+    return when (position) {
+        QFunGroupedPosition.Single -> shapes.card
+        QFunGroupedPosition.First -> shapes.uneven(r, r, 0.dp, 0.dp)
+        QFunGroupedPosition.Middle -> androidx.compose.ui.graphics.RectangleShape
+        QFunGroupedPosition.Last -> shapes.uneven(0.dp, 0.dp, r, r)
+    }
+}
+
+/**
+ * Seamless zero-offscreen iOS Inset Grouped container for an individually recycled LazyColumn row.
+ */
+@Composable
+fun QFunGroupedRowContainer(
+    position: QFunGroupedPosition,
+    modifier: Modifier = Modifier,
+    showBottomDivider: Boolean = position == QFunGroupedPosition.First || position == QFunGroupedPosition.Middle,
+    dividerStartIndent: Dp = 16.dp,
+    content: @Composable () -> Unit
+) {
+    val colors = QFunTheme.colors
+    val isGroupedCanvas = LocalIsGroupedCanvas.current
+    val shape = qfunGroupedRowShape(position)
+    val fillColor = when {
+        isGroupedCanvas -> colors.surface
+        colors.isDark -> colors.surface.copy(alpha = 0.84f)
+        else -> colors.surface.copy(alpha = 0.90f)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(fillColor)
+    ) {
+        content()
+        if (showBottomDivider) {
+            QFunDivider(startIndent = dividerStartIndent)
+        }
+    }
+}
+
+/**
+ * Emits a seamless iOS Inset Grouped card whose rows are individually recycled in LazyColumn.
+ */
+fun <T> LazyListScope.iosGroupedItems(
+    items: List<T>,
+    key: (Int, T) -> Any,
+    contentType: Any = "grouped_row",
+    dividerStartIndent: Dp = 16.dp,
+    itemContent: @Composable (index: Int, item: T, position: QFunGroupedPosition) -> Unit
+) {
+    val count = items.size
+    itemsIndexed(
+        items = items,
+        key = key,
+        contentType = { _, _ -> contentType }
+    ) { index, item ->
+        val position = groupedPositionOf(index, count)
+        QFunGroupedRowContainer(
+            position = position,
+            dividerStartIndent = dividerStartIndent
+        ) {
+            itemContent(index, item, position)
+        }
+    }
+}
+
+/**
+ * Authentic iOS Inset Grouped section header label.
+ */
+@Composable
+fun QFunSectionHeader(
+    title: String?,
+    modifier: Modifier = Modifier,
+    trailingHeader: (@Composable () -> Unit)? = null
+) {
+    val colors = QFunTheme.colors
+    val typography = QFunTheme.typography
+    val inOverlay = LocalInGlassOverlay.current
+    val textHorizontalPadding = if (inOverlay) 4.dp else 16.dp
+
+    if (!title.isNullOrEmpty() || trailingHeader != null) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(start = textHorizontalPadding, bottom = 6.dp, end = textHorizontalPadding),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (!title.isNullOrEmpty()) {
+                Text(
+                    text = title,
+                    style = typography.labelMedium.copy(
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Normal,
+                        letterSpacing = 0.sp
+                    ),
+                    color = colors.textSecondary
+                )
+            } else {
+                Spacer(modifier = Modifier.width(1.dp))
+            }
+            if (trailingHeader != null) {
+                trailingHeader()
+            }
+        }
+    }
+}
+
+/**
+ * Authentic iOS Inset Grouped section footer note.
+ */
+@Composable
+fun QFunSectionFooter(
+    footer: String,
+    modifier: Modifier = Modifier
+) {
+    val inOverlay = LocalInGlassOverlay.current
+    val textHorizontalPadding = if (inOverlay) 4.dp else 16.dp
+    Text(
+        text = footer,
+        style = QFunTheme.typography.bodySmall,
+        color = QFunTheme.colors.textSecondary,
+        modifier = modifier.padding(start = textHorizontalPadding, top = 6.dp, end = textHorizontalPadding)
+    )
+}
+
+/**
+ * Authentic iOS Inset Grouped section card with optional header/footer.
  */
 @Composable
 fun QFunSection(
@@ -65,56 +219,22 @@ fun QFunSection(
     trailingHeader: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val colors = QFunTheme.colors
-    val typography = QFunTheme.typography
-    val inOverlay = LocalInGlassOverlay.current
-    val textHorizontalPadding = if (inOverlay) 6.dp else 18.dp
-
+    val shape = QFunTheme.shapes.card
     Column(modifier = modifier.fillMaxWidth()) {
-        if (!title.isNullOrEmpty() || trailingHeader != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = textHorizontalPadding, bottom = 7.dp, end = textHorizontalPadding),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (!title.isNullOrEmpty()) {
-                    Text(
-                        text = title,
-                        style = typography.labelMedium.copy(
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.2.sp
-                        ),
-                        color = if (inOverlay) colors.textSecondary else colors.textPrimary.copy(alpha = 0.80f)
-                    )
-                } else {
-                    Spacer(modifier = Modifier.width(1.dp))
-                }
-                if (trailingHeader != null) {
-                    trailingHeader()
-                }
-            }
-        }
+        QFunSectionHeader(title = title, trailingHeader = trailingHeader)
         QFunCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = QFunTheme.shapes.cardLarge
+            shape = shape
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(QFunTheme.shapes.cardLarge),
+                    .clip(shape),
                 content = content
             )
         }
         if (!footer.isNullOrEmpty()) {
-            Text(
-                text = footer,
-                style = typography.bodySmall,
-                color = colors.textSecondary,
-                modifier = Modifier.padding(start = textHorizontalPadding, top = 8.dp, end = textHorizontalPadding)
-            )
+            QFunSectionFooter(footer = footer)
         }
     }
 }
@@ -182,7 +302,7 @@ private fun SettingRowContent(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 50.dp)
             .then(
                 if (onClick != null) {
                     Modifier
@@ -197,20 +317,20 @@ private fun SettingRowContent(
                     Modifier
                 }
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (leadingContent != null) {
             leadingContent()
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(14.dp))
         } else if (leadingIcon != null) {
             Icon(
                 painter = leadingIcon,
                 contentDescription = null,
                 modifier = Modifier.size(22.dp),
-                tint = colors.textPrimary
+                tint = colors.accent
             )
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(14.dp))
         }
 
         Column(modifier = Modifier.weight(1f)) {
@@ -303,10 +423,7 @@ fun ActionRow(
                             fontWeight = if (countActive) FontWeight.Medium else FontWeight.Normal,
                             fontFeatureSettings = "tnum"
                         ),
-                        color = when {
-                            countActive -> colors.accentContent
-                            else -> colors.textSecondary
-                        }
+                        color = if (countActive) colors.accentContent else colors.textSecondary
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 } else if (!valueText.isNullOrEmpty()) {
@@ -317,16 +434,15 @@ fun ActionRow(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                 }
-                ChevronRightIcon(tint = colors.textTertiary)
+                ChevronRightIcon()
             }
         }
     )
 }
 
 /**
- * Native iOS 26 Inset Grouped feature row:
- * - Clean 16dp-aligned typography with subtle weight emphasis when enabled.
- * - Quiet borderless sliders icon + hairline divider separating config tap from switch tap.
+ * Authentic iOS Inset Grouped feature row with status badges, sliders config button,
+ * vertical hairline divider, and green iOS UISwitch.
  */
 @Composable
 fun GroupedFeatureRow(
@@ -354,7 +470,7 @@ fun GroupedFeatureRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 52.dp)
             .then(
                 if (!isConfigurable && isAvailable) {
                     Modifier
@@ -398,7 +514,7 @@ fun GroupedFeatureRow(
                         Modifier
                     }
                 )
-                .padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp),
+                .padding(start = 16.dp, top = 11.dp, bottom = 11.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -409,7 +525,7 @@ fun GroupedFeatureRow(
                     Text(
                         text = title,
                         style = typography.titleSmall.copy(
-                            fontWeight = if (isChecked && isAvailable) FontWeight.SemiBold else FontWeight.Medium
+                            fontWeight = if (isChecked && isAvailable) FontWeight.Medium else FontWeight.Normal
                         ),
                         color = colors.textPrimary,
                         maxLines = 1,
@@ -422,15 +538,15 @@ fun GroupedFeatureRow(
                         FeatureStatusBadge(
                             iconRes = R.drawable.ic_logo_unchecked,
                             label = "不可用",
-                            tint = if (colors.isDark) Color(0xFFFF8A80) else Color(0xFFB9382C),
-                            container = if (colors.isDark) Color(0x26FF453A) else Color(0x18FF3B30)
+                            tint = if (colors.isDark) Color(0xFFFF6961) else Color(0xFFD93025),
+                            container = if (colors.isDark) Color(0x2EFF453A) else Color(0x16FF3B30)
                         )
                     } else if (isNeedRestart) {
                         FeatureStatusBadge(
                             iconRes = R.drawable.ic_dex_refresh,
                             label = "需重启",
-                            tint = if (colors.isDark) Color(0xFFFFB84D) else Color(0xFFB45309),
-                            container = if (colors.isDark) Color(0x24FFA51F) else Color(0x1AD97706)
+                            tint = if (colors.isDark) Color(0xFFFFB340) else Color(0xFFC25E00),
+                            container = if (colors.isDark) Color(0x2EFF9F0A) else Color(0x18FF9500)
                         )
                     }
                 }
@@ -450,28 +566,23 @@ fun GroupedFeatureRow(
                 Box(
                     modifier = Modifier
                         .alpha(alpha)
-                        .size(30.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
-                        .background(
-                            colors.accent.copy(alpha = if (colors.isDark) 0.18f else 0.10f)
-                        ),
+                        .background(colors.accent.copy(alpha = if (colors.isDark) 0.20f else 0.10f)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_sliders),
                         contentDescription = "配置",
-                        modifier = Modifier.size(16.dp),
-                        tint = when {
-                            !isAvailable -> colors.textTertiary
-                            else -> colors.accentContent
-                        }
+                        modifier = Modifier.size(15.dp),
+                        tint = if (!isAvailable) colors.textTertiary else colors.accentContent
                     )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
                         .alpha(alpha)
-                        .width(0.55.dp)
+                        .width(0.5.dp)
                         .height(20.dp)
                         .background(colors.divider)
                 )
@@ -481,7 +592,7 @@ fun GroupedFeatureRow(
         Box(
             modifier = Modifier
                 .alpha(alpha)
-                .padding(start = 4.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 4.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
             contentAlignment = Alignment.Center
         ) {
             QFunSwitch(
@@ -500,13 +611,12 @@ private fun FeatureStatusBadge(
     tint: Color,
     container: Color
 ) {
-    val shape = QFunTheme.shapes.scaled(6.dp)
+    val shape = QFunTheme.shapes.scaled(5.dp)
     Row(
         modifier = Modifier
-            .alpha(0.92f)
             .clip(shape)
             .background(container)
-            .padding(horizontal = 5.5.dp, vertical = 2.dp),
+            .padding(horizontal = 5.dp, vertical = 1.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -514,7 +624,7 @@ private fun FeatureStatusBadge(
             painter = painterResource(iconRes),
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(10.5.dp)
+            modifier = Modifier.size(10.dp)
         )
         Text(
             text = label,
@@ -540,19 +650,13 @@ fun SelectionRow(
     val colors = QFunTheme.colors
     val typography = QFunTheme.typography
     val haptic = LocalHapticFeedback.current
-    val selectedAccent = colors.accentContent
-    val titleColor by animateColorAsState(
-        targetValue = if (isSelected) selectedAccent else colors.textPrimary,
-        animationSpec = QFunMotion.fastTween(),
-        label = "selectionTitle"
-    )
     val circleFill by animateColorAsState(
         targetValue = if (isSelected) colors.accent else Color.Transparent,
         animationSpec = QFunMotion.fastTween(),
         label = "selectionCircleFill"
     )
     val circleBorder by animateColorAsState(
-        targetValue = if (isSelected) colors.accent else colors.textTertiary.copy(alpha = 0.48f),
+        targetValue = if (isSelected) colors.accent else colors.textTertiary.copy(alpha = 0.55f),
         animationSpec = QFunMotion.fastTween(),
         label = "selectionCircleBorder"
     )
@@ -560,7 +664,7 @@ fun SelectionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 54.dp)
+            .heightIn(min = 50.dp)
             .semantics {
                 role = roleType
                 selected = isSelected
@@ -574,16 +678,16 @@ fun SelectionRow(
                     onClick()
                 }
             )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
                 style = typography.titleSmall.copy(
-                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal
                 ),
-                color = titleColor
+                color = colors.textPrimary
             )
             if (subtitleContent != null) {
                 Spacer(modifier = Modifier.height(4.dp))
@@ -599,16 +703,24 @@ fun SelectionRow(
         }
 
         Spacer(modifier = Modifier.width(12.dp))
-        Box(
-            modifier = Modifier
-                .size(22.dp)
-                .clip(CircleShape)
-                .background(circleFill)
-                .border(1.4.dp, circleBorder, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
+        if (roleType == Role.RadioButton) {
             if (isSelected) {
-                CheckmarkIcon(tint = Color.White, modifier = Modifier.size(13.dp))
+                CheckmarkIcon(tint = colors.accentContent, modifier = Modifier.size(16.dp))
+            } else {
+                Spacer(modifier = Modifier.size(16.dp))
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(circleFill)
+                    .border(1.4.dp, circleBorder, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isSelected) {
+                    CheckmarkIcon(tint = Color.White, modifier = Modifier.size(12.dp))
+                }
             }
         }
     }
@@ -649,14 +761,16 @@ fun InputRow(
 
 @Composable
 fun ChevronRightIcon(
-    tint: Color = QFunTheme.colors.textTertiary,
+    tint: Color? = null,
     modifier: Modifier = Modifier
 ) {
+    val isDark = QFunTheme.colors.isDark
+    val resolvedTint = tint ?: if (isDark) Color(0xFF636366) else Color(0xFFC7C7CC)
     Icon(
         painter = painterResource(R.drawable.ic_chevron_right),
         contentDescription = null,
-        tint = tint,
-        modifier = modifier.size(14.dp)
+        tint = resolvedTint,
+        modifier = modifier.size(13.dp)
     )
 }
 

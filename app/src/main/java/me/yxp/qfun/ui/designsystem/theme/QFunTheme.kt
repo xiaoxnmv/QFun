@@ -36,71 +36,94 @@ fun QFunTheme(
     val preset = styleConfig.accentPreset
     val targetAccent = if (darkTheme) preset.darkColor else preset.lightColor
     val targetAccentContent = if (darkTheme) preset.darkContentColor else preset.lightColor
-    val targetAccentContainer = targetAccent.copy(alpha = if (darkTheme) 0.24f else 0.14f)
+    val targetAccentContainer = targetAccent.copy(alpha = if (darkTheme) 0.22f else 0.12f)
 
-    @Composable
-    fun animated(color: Color): Color =
-        animateColorAsState(
-            targetValue = color,
-            animationSpec = QFunMotion.standardTween(),
-            label = "themeColor"
-        ).value
+    // Only animate theme transitions smoothly; remember the resulting immutable instance
+    // so unrelated Activity recompositions keep identical CompositionLocal references.
+    val canvasTop = animateColorAsState(target.canvasTop, QFunMotion.standardTween(), label = "canvasTop").value
+    val canvas = animateColorAsState(target.canvas, QFunMotion.standardTween(), label = "canvas").value
+    val canvasBottom = animateColorAsState(target.canvasBottom, QFunMotion.standardTween(), label = "canvasBottom").value
+    val surface = animateColorAsState(target.surface, QFunMotion.standardTween(), label = "surface").value
+    val surfaceSubtle = animateColorAsState(target.surfaceSubtle, QFunMotion.standardTween(), label = "surfaceSubtle").value
+    val glassTint = animateColorAsState(target.glassTint, QFunMotion.standardTween(), label = "glassTint").value
+    val glassTintStrong = animateColorAsState(target.glassTintStrong, QFunMotion.standardTween(), label = "glassTintStrong").value
+    val textPrimary = animateColorAsState(target.textPrimary, QFunMotion.standardTween(), label = "textPrimary").value
+    val textSecondary = animateColorAsState(target.textSecondary, QFunMotion.standardTween(), label = "textSecondary").value
+    val textTertiary = animateColorAsState(target.textTertiary, QFunMotion.standardTween(), label = "textTertiary").value
+    val accent = animateColorAsState(targetAccent, QFunMotion.standardTween(), label = "accent").value
+    val accentContent = animateColorAsState(targetAccentContent, QFunMotion.standardTween(), label = "accentContent").value
+    val accentContainer = animateColorAsState(targetAccentContainer, QFunMotion.standardTween(), label = "accentContainer").value
 
-    val colors = target.copy(
-        canvasTop = animated(target.canvasTop),
-        canvas = animated(target.canvas),
-        canvasBottom = animated(target.canvasBottom),
-        canvasAccentTop = animated(target.canvasAccentTop),
-        canvasAccentBottom = animated(target.canvasAccentBottom),
-        canvasAccentMid = animated(target.canvasAccentMid),
-        canvasAccentWarm = animated(target.canvasAccentWarm),
-        surface = animated(target.surface),
-        surfaceSubtle = animated(target.surfaceSubtle),
-        glassTint = animated(target.glassTint),
-        glassTintStrong = animated(target.glassTintStrong),
-        textPrimary = animated(target.textPrimary),
-        textSecondary = animated(target.textSecondary),
-        textTertiary = animated(target.textTertiary),
-        accent = animated(targetAccent),
-        accentContent = animated(targetAccentContent),
-        accentContainer = animated(targetAccentContainer)
-    )
+    val colors = remember(
+        target,
+        canvasTop,
+        canvas,
+        canvasBottom,
+        surface,
+        surfaceSubtle,
+        glassTint,
+        glassTintStrong,
+        textPrimary,
+        textSecondary,
+        textTertiary,
+        accent,
+        accentContent,
+        accentContainer
+    ) {
+        target.copy(
+            canvasTop = canvasTop,
+            canvas = canvas,
+            canvasBottom = canvasBottom,
+            surface = surface,
+            surfaceSubtle = surfaceSubtle,
+            glassTint = glassTint,
+            glassTintStrong = glassTintStrong,
+            textPrimary = textPrimary,
+            textSecondary = textSecondary,
+            textTertiary = textTertiary,
+            accent = accent,
+            accentContent = accentContent,
+            accentContainer = accentContainer
+        )
+    }
 
     val shapes = remember(styleConfig.cornerStyle, styleConfig.cornerScale) {
         QFunShapes.from(styleConfig.cornerStyle, styleConfig.cornerScale)
     }
     val effectiveGlassTier = GlassCapability.effectiveTier(styleConfig.liquidGlassEnabled)
 
-    val materialScheme = if (darkTheme) {
-        darkColorScheme(
-            primary = colors.accent,
-            onPrimary = Color.White,
-            secondary = colors.success,
-            onSecondary = Color.White,
-            background = colors.canvas,
-            onBackground = colors.textPrimary,
-            surface = colors.surface,
-            onSurface = colors.textPrimary,
-            surfaceVariant = colors.surfaceSubtle,
-            onSurfaceVariant = colors.textSecondary,
-            error = colors.danger,
-            onError = Color.White
-        )
-    } else {
-        lightColorScheme(
-            primary = colors.accent,
-            onPrimary = Color.White,
-            secondary = colors.success,
-            onSecondary = Color.White,
-            background = colors.canvas,
-            onBackground = colors.textPrimary,
-            surface = colors.surface,
-            onSurface = colors.textPrimary,
-            surfaceVariant = colors.surfaceSubtle,
-            onSurfaceVariant = colors.textSecondary,
-            error = colors.danger,
-            onError = Color.White
-        )
+    val materialScheme = remember(darkTheme, colors) {
+        if (darkTheme) {
+            darkColorScheme(
+                primary = colors.accent,
+                onPrimary = Color.White,
+                secondary = colors.success,
+                onSecondary = Color.White,
+                background = colors.canvas,
+                onBackground = colors.textPrimary,
+                surface = colors.surface,
+                onSurface = colors.textPrimary,
+                surfaceVariant = colors.surfaceSubtle,
+                onSurfaceVariant = colors.textSecondary,
+                error = colors.danger,
+                onError = Color.White
+            )
+        } else {
+            lightColorScheme(
+                primary = colors.accent,
+                onPrimary = Color.White,
+                secondary = colors.success,
+                onSecondary = Color.White,
+                background = colors.canvas,
+                onBackground = colors.textPrimary,
+                surface = colors.surface,
+                onSurface = colors.textPrimary,
+                surfaceVariant = colors.surfaceSubtle,
+                onSurfaceVariant = colors.textSecondary,
+                error = colors.danger,
+                onError = Color.White
+            )
+        }
     }
 
     CompositionLocalProvider(

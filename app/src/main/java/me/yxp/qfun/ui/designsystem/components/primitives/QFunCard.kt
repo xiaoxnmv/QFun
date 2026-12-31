@@ -16,7 +16,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import me.yxp.qfun.ui.designsystem.components.overlay.LocalInGlassOverlay
-import me.yxp.qfun.ui.designsystem.glass.GlassCapability
 import me.yxp.qfun.ui.designsystem.glass.GlassTier
 import me.yxp.qfun.ui.designsystem.glass.QFunGlassSurface
 import me.yxp.qfun.ui.designsystem.theme.QFunMotion
@@ -24,8 +23,8 @@ import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 import me.yxp.qfun.ui.designsystem.theme.qfunSpatialPress
 
 /**
- * Luminous VisionOS spatial glass panel surface used for everyday cards and grouped sections.
- * Automatically switches to a recessed tonal container when placed inside glass dialogs/sheets.
+ * Lightweight native iOS Inset Grouped card surface (zero offscreen shader or blur cost).
+ * Automatically switches to a recessed tonal container when nested inside dialogs or sheets.
  */
 @Composable
 fun QFunCard(
@@ -49,18 +48,15 @@ fun QFunCard(
 
     if (inOverlay) {
         val colors = QFunTheme.colors
-        val isDegraded = !GlassCapability.current.usesBackdropCapture
-        val fillColor = when {
-            isDegraded && colors.isDark -> Color.White.copy(alpha = 0.06f)
-            isDegraded -> Color.Black.copy(alpha = 0.04f)
-            colors.isDark -> Color.Black.copy(alpha = 0.18f)
-            else -> Color.White.copy(alpha = 0.30f)
+        val fillColor = if (colors.isDark) {
+            Color(0xFF2C2C2E)
+        } else {
+            Color.White
         }
-        val borderColor = when {
-            isDegraded && colors.isDark -> Color.White.copy(alpha = 0.10f)
-            isDegraded -> Color.Black.copy(alpha = 0.07f)
-            colors.isDark -> Color.White.copy(alpha = 0.11f)
-            else -> Color.Black.copy(alpha = 0.08f)
+        val borderColor = if (colors.isDark) {
+            Color.White.copy(alpha = 0.08f)
+        } else {
+            Color.Black.copy(alpha = 0.06f)
         }
 
         Box(
@@ -69,7 +65,7 @@ fun QFunCard(
                     if (onClick != null && enabled) {
                         Modifier.qfunSpatialPress(
                             enabled = true,
-                            pressedScale = 0.975f,
+                            pressedScale = 0.98f,
                             shape = shape
                         )
                     } else {
@@ -78,7 +74,7 @@ fun QFunCard(
                 )
                 .clip(shape)
                 .background(fillColor)
-                .border(0.6.dp, borderColor, shape)
+                .border(0.5.dp, borderColor, shape)
                 .then(
                     if (onClick != null) {
                         Modifier.clickable(
@@ -101,14 +97,14 @@ fun QFunCard(
             shape = shape,
             onClick = onClick,
             enabled = enabled,
-            pressedScale = 0.975f,
+            pressedScale = 0.98f,
             content = content
         )
     }
 }
 
 /**
- * Highlighted hero/status spatial glass card with pronounced refraction and brighter specular rim.
+ * Highlighted iOS overview/status card (zero offscreen layer overhead).
  */
 @Composable
 fun QFunStatusCard(
@@ -124,7 +120,7 @@ fun QFunStatusCard(
         shape = shape,
         onClick = onClick,
         enabled = enabled,
-        pressedScale = 0.955f,
+        pressedScale = 0.975f,
         content = content
     )
 }

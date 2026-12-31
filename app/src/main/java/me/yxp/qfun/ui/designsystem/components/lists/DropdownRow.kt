@@ -26,10 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -44,6 +41,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import me.yxp.qfun.R
+import me.yxp.qfun.ui.designsystem.components.primitives.QFunDivider
 import me.yxp.qfun.ui.designsystem.theme.QFunTheme
 import me.yxp.qfun.ui.designsystem.theme.qfunRowGleam
 
@@ -70,7 +68,7 @@ fun <T> DropdownRow(
 
     val currentLabel = options.firstOrNull { it.value == selected }?.label
         ?: options.firstOrNull()?.label.orEmpty()
-    val highlightColor = if (expanded) colors.accent else colors.textSecondary
+    val highlightColor = if (expanded) colors.accentContent else colors.textSecondary
 
     val positionProvider = remember(density) {
         DropdownPositionProvider(
@@ -119,50 +117,28 @@ fun <T> DropdownRow(
                 )
             ) {
                 val shape = QFunTheme.shapes.menu
-                val rimBrush = remember(colors.isDark) {
-                    Brush.linearGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (colors.isDark) 0.56f else 0.96f),
-                            Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.36f),
-                            Color.White.copy(alpha = if (colors.isDark) 0.28f else 0.64f)
-                        )
-                    )
-                }
+                val borderColor = if (colors.isDark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.08f)
                 Column(
                     modifier = Modifier
                         .shadow(
-                            elevation = if (colors.isDark) 16.dp else 18.dp,
+                            elevation = 16.dp,
                             shape = shape,
-                            ambientColor = colors.textPrimary.copy(alpha = 0.10f),
-                            spotColor = colors.textPrimary.copy(alpha = 0.16f)
+                            ambientColor = Color.Black.copy(alpha = 0.12f),
+                            spotColor = Color.Black.copy(alpha = 0.16f)
                         )
                         .clip(shape)
                         .background(colors.glassTintStrong)
-                        .drawBehind {
-                            if (size.minDimension <= 0f) return@drawBehind
-                            drawRect(
-                                brush = Brush.linearGradient(
-                                    colors = listOf(
-                                        Color.White.copy(alpha = if (colors.isDark) 0.14f else 0.34f),
-                                        Color.Transparent
-                                    ),
-                                    start = Offset.Zero,
-                                    end = Offset(0f, size.height * 0.34f)
-                                )
-                            )
-                        }
-                        .border(0.95.dp, rimBrush, shape)
+                        .border(0.5.dp, borderColor, shape)
                         .widthIn(min = 168.dp, max = 260.dp)
                         .heightIn(max = 300.dp)
                         .verticalScroll(rememberScrollState())
-                        .padding(6.dp)
                 ) {
-                    options.forEach { option ->
+                    options.forEachIndexed { index, option ->
+                        if (index > 0) QFunDivider()
                         val isSelected = option.value == selected
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(QFunTheme.shapes.button)
                                 .qfunRowGleam()
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -181,14 +157,14 @@ fun <T> DropdownRow(
                                 style = typography.bodyLarge.copy(
                                     fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal
                                 ),
-                                color = if (isSelected) colors.accent else colors.textPrimary,
+                                color = if (isSelected) colors.accentContent else colors.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             if (isSelected) {
                                 Spacer(modifier = Modifier.size(12.dp))
-                                CheckmarkIcon(tint = colors.accent)
+                                CheckmarkIcon(tint = colors.accentContent)
                             }
                         }
                     }
