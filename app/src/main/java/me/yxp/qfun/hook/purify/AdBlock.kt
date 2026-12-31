@@ -35,6 +35,8 @@ object AdBlock : BaseClickableHookItem<AdConfig>(AdConfig.serializer()), DexKitT
 
     override val isNeedRestart: Boolean = true
     override val hasCustomResolver: Boolean = true
+    override val customCacheKeys: Set<String>
+        get() = setOf(KEY_FEEDX_AD_DETECTORS, KEY_FEEDPRO_AD_DETECTORS, KEY_RECOMMEND_PRELOAD_AD)
 
     private const val QZONE_FEED_TYPE = "com.qzone.reborn.feedx.itemview.QZoneFeedType"
     private const val QZONE_FEEDX_AD_PACKAGE = "com.qzone.reborn.feedx.itemview.ad"

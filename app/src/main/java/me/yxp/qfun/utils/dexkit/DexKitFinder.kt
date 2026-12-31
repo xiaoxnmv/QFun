@@ -45,14 +45,18 @@ object DexKitFinder {
             }
     }
 
+    fun registeredTasks(): List<DexKitTask> {
+        val tasks = HookRegistry.hookItems.filterIsInstance<DexKitTask>().toMutableList()
+        tasks.add(MsgTool)
+        tasks.add(MessageTool)
+        return tasks
+    }
+
     private fun startFind(context: Context, dialog: ProgressDialogHandle) {
         ModuleScope.launchIO(TAG) {
             DexKitCache.cacheMap.clear()
-            val tasks = HookRegistry.hookItems.filterIsInstance<DexKitTask>().toMutableList()
-            tasks.apply {
-                add(MsgTool)
-                add(MessageTool)
-            }
+            val tasks = registeredTasks()
+            val scannedKeys = LinkedHashSet<String>()
 
             val singleQueries = tasks.flatMap { task ->
                 runCatching {
@@ -78,6 +82,7 @@ object DexKitFinder {
             DexKitBridge.create(sourceDir).use { bridge ->
                 singleQueries.forEach { (task, name, query) ->
                     val tip = "${task.TAG}->$name"
+                    scannedKeys.add(tip)
                     dialog.updateProgress(completed, total, tip, matched)
                     runCatching {
                         when (query) {
@@ -98,6 +103,7 @@ object DexKitFinder {
 
                 multiQueries.forEach { (task, name, query) ->
                     val tip = "${task.TAG}->$name"
+                    scannedKeys.add(tip)
                     dialog.updateProgress(completed, total, tip, matched)
                     runCatching {
                         val descriptors = when (query) {
@@ -116,13 +122,19 @@ object DexKitFinder {
 
                 customTasks.forEach { task ->
                     val tip = "${task.TAG}->resolve"
+                    scannedKeys.add(DexKitCache.taskCustomMarkerKey(task.TAG))
+                    task.customCacheKeys.forEach { keyName ->
+                        if (keyName.isNotBlank()) scannedKeys.add("${task.TAG}->$keyName")
+                    }
                     dialog.updateProgress(completed, total, tip, matched)
                     runCatching {
                         val resolved = task.resolveWithBridge(bridge)
                         if (resolved.isNotEmpty()) {
                             resolved.forEach { (name, encoded) ->
+                                val fullKey = "${task.TAG}->$name"
+                                scannedKeys.add(fullKey)
                                 if (encoded.isNotBlank()) {
-                                    DexKitCache.cacheMap["${task.TAG}->$name"] = encoded
+                                    DexKitCache.cacheMap[fullKey] = encoded
                                 }
                             }
                             if (resolved.values.any(String::isNotBlank)) {
@@ -134,6 +146,7 @@ object DexKitFinder {
                     dialog.updateProgress(completed, total, tip, matched)
                 }
             }
+            DexKitCache.cacheMap[DexKitCache.META_SCANNED_KEYS] = DexKitCache.encodeKeySet(scannedKeys)
             dialog.updateProgress(total, total, "查找完成，保存并重启应用", matched)
             DexKitCache.saveCache()
             ModuleScope.launchMain {
@@ -146,6 +159,8 @@ object DexKitFinder {
 interface DexKitTask {
 
     val hasCustomResolver: Boolean get() = false
+
+    val customCacheKeys: Set<String> get() = emptySet()
 
     fun getQueryMap(): Map<String, BaseMatcher> = emptyMap()
 

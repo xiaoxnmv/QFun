@@ -100,7 +100,7 @@ object Startup {
                     Parasitics.initForStubActivity(hostContext)
                     Parasitics.injectModuleResources(hostContext.resources)
 
-                    if (DexKitCache.initCache()) {
+                    if (DexKitCache.initCache(DexKitFinder.registeredTasks())) {
                         MainHook.loadHook()
                     } else {
                         DexKitFinder.doFind()

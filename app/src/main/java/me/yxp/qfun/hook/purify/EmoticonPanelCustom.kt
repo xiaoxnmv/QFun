@@ -470,6 +470,16 @@ object EmoticonPanelCustom :
     override val defaultConfig = EmoticonPanelConfig()
     override val configPresentation: ConfigPresentation = ConfigPresentation.PAGE
     override val hasCustomResolver: Boolean = true
+    override val customCacheKeys: Set<String>
+        get() = setOf(
+            KEY_SORT_PANEL_INFO_METHOD,
+            KEY_FIX_SELECT_INDEX_METHOD,
+            KEY_CONVERT_TAB_ITEM_METHOD,
+            KEY_ADAPTER_UPDATE_DATA_METHOD,
+            KEY_ES_UI_STATE_CLASS,
+            KEY_ES_TAB_ITEM_CLASS,
+            KEY_ES_TAB_KIND_CLASS
+        )
 
     private const val TAB_SORT_HELPER_CLASS = "com.tencent.mobileqq.emoticonview.EmoticonPanelTabSortHelper"
     private const val BASE_PANEL_VIEW_CLASS = "com.tencent.mobileqq.emoticonview.BasePanelView"

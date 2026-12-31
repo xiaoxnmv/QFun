@@ -33,6 +33,8 @@ object BlockPublicRecommend : BaseSwitchHookItem(), DexKitTask {
 
     override val isNeedRestart: Boolean = true
     override val hasCustomResolver: Boolean = true
+    override val customCacheKeys: Set<String>
+        get() = setOf(KEY_GATE, KEY_MASTER_GATE, KEY_RECO_PREDICATE)
 
     private const val ITEM_VIEW_BASE_CLASS = "com.qzone.reborn.feedpro.itemview.QzoneBaseFeedProItemView"
     private const val FRIEND_FEED_PRO_ACTIVITY = "com.qzone.reborn.feedpro.activity.QzoneFriendFeedProActivity"
