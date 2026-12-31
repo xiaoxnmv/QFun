@@ -6,54 +6,52 @@ import android.widget.TextView
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.hook.base.BaseSwitchHookItem
+import me.yxp.qfun.utils.dexkit.DexKitTask
 import me.yxp.qfun.utils.hook.ItemBindHooks
 import me.yxp.qfun.utils.hook.hookBefore
 import me.yxp.qfun.utils.hook.hookReplace
 import me.yxp.qfun.utils.log.LogUtils
 import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.reflect.ClassUtils
-import me.yxp.qfun.utils.reflect.clazz
 import me.yxp.qfun.utils.reflect.findMethodOrNull
 import me.yxp.qfun.utils.reflect.getObjectByTypeOrNull
+import org.luckypray.dexkit.DexKitBridge
+import org.luckypray.dexkit.result.MethodData
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import java.util.Collections
 import java.util.WeakHashMap
-
-private val OBFUSCATED_MODEL = Regex("^[a-z0-9]{1,4}\\.[A-Za-z0-9$]{1,4}$")
 
 @HookItemAnnotation(
     "屏蔽空友爱看推荐流",
     "屏蔽好友动态里的空友爱看推荐贴",
     HookCategory.PURIFY
 )
-object BlockPublicRecommend : BaseSwitchHookItem() {
+object BlockPublicRecommend : BaseSwitchHookItem(), DexKitTask {
 
     override var isEnable: Boolean by BaseSwitchHookItem.BooleanPreference(name, true)
 
     override val isNeedRestart: Boolean = true
+    override val hasCustomResolver: Boolean = true
 
     private const val ITEM_VIEW_BASE_CLASS = "com.qzone.reborn.feedpro.itemview.QzoneBaseFeedProItemView"
+    private const val FRIEND_FEED_PRO_ACTIVITY = "com.qzone.reborn.feedpro.activity.QzoneFriendFeedProActivity"
+    private const val FEED_PRO_HEAD_SECTION = "com.qzone.reborn.feedpro.section.QzoneFeedProHeadSection"
 
-    private val ANCHORS = mapOf(
-        15220L to Anchor("eu1.fi", "e", "xw1.b", "Q", "tt1.bw"),
-        15730L to Anchor("d31.fl", "e", "y51.c", "Q", "s21.ca"),
-        16240L to Anchor("w41.fo", "e", "t71.c", "V", "k41.bz"),
-        16410L to Anchor("d51.ft", "e", "b81.c", "W", "r41.bz")
-    )
+    private const val RECOMMEND_PRELOAD_AD_STRING = "handleRecommendFeedPreloadAdRequest skip, not dual tab mode"
+    private const val PUBLIC_REDDOT_DISMISS_STRING = "[tryDispatchPublicRedDotDismissEvent] feed ufKey="
+    private const val RECOMMEND_REASON_STRING = "[initRecommendReasonText] isRecommendFeed=true, reasonText="
 
-    private class Anchor(
-        val gateClass: String,
-        val gateMethod: String,
-        val predicateClass: String,
-        val predicateMethod: String,
-        val beanClass: String
-    )
+    private const val KEY_GATE = "dualTabGate"
+    private const val KEY_MASTER_GATE = "masterGate"
+    private const val KEY_RECO_PREDICATE = "recoPredicate"
 
     private const val ORIGINAL_HEIGHT_TAG = 0x0F0F0001
 
     private const val BADGE_TEXT = "空友爱看"
 
     private var gate: Method? = null
+    private var masterGate: Method? = null
     private var recoPredicate: Method? = null
     private var beanClass: Class<*>? = null
     private var itemViewBaseClass: Class<*>? = null
@@ -68,32 +66,118 @@ object BlockPublicRecommend : BaseSwitchHookItem() {
 
         itemViewBaseClass = runCatching { ClassUtils.loadClassOrNull(ITEM_VIEW_BASE_CLASS) }.getOrNull()
 
-        val anchor = ANCHORS[HostInfo.versionCode]
+        gate = requireMethodOrNull(KEY_GATE)
+        masterGate = requireMethodOrNull(KEY_MASTER_GATE)
+        recoPredicate = requireMethodOrNull(KEY_RECO_PREDICATE)
+        beanClass = recoPredicate?.parameterTypes?.firstOrNull() ?: findBeanClassFromItemView()
 
-        beanClass = runCatching { anchor?.beanClass?.clazz }.getOrNull() ?: findBeanClassFromItemView()
+        LogUtils.d(
+            "BlockPublicRecommend: masterGate=${masterGate != null}, gate=${gate != null}, " +
+                "recoPredicate=${recoPredicate != null}, beanClass=${beanClass?.name}"
+        )
 
-        recoPredicate = anchor?.let {
-            runCatching {
-                it.predicateClass.clazz?.findMethodOrNull {
-                    name = it.predicateMethod
-                    paramCount = 1
-                    returnType = boolean
-                }
-            }.getOrNull()
-        }
-
-        gate = anchor?.let {
-            runCatching {
-                it.gateClass.clazz?.findMethodOrNull {
-                    name = it.gateMethod
-                    paramCount = 1
-                    returnType = boolean
-                }
-            }.getOrNull()
-        }
-
-        return gate != null || (recoPredicate != null && beanClass != null) || itemViewBaseClass != null
+        return masterGate != null || gate != null || (recoPredicate != null && beanClass != null) || itemViewBaseClass != null
     }
+
+    override fun resolveWithBridge(bridge: DexKitBridge): Map<String, String> {
+        val result = linkedMapOf<String, String>()
+
+        val dualTabGate = findDualTabGate(bridge)
+        if (dualTabGate != null) {
+            result[KEY_GATE] = dualTabGate.descriptor
+            findMasterGate(dualTabGate)?.let { result[KEY_MASTER_GATE] = it.descriptor }
+        }
+
+        findRecoPredicate(bridge)?.let { result[KEY_RECO_PREDICATE] = it.descriptor }
+
+        return result
+    }
+
+    private fun findDualTabGate(bridge: DexKitBridge): MethodData? {
+        val jumpCallees = bridge.findMethod {
+            matcher {
+                declaredClass(FRIEND_FEED_PRO_ACTIVITY)
+                name("jumpOtherPageIfNeed")
+            }
+        }.singleOrNull()
+            ?.invokes
+            ?.filter(::isExternalBoolPredicate)
+            .orEmpty()
+
+        val preloadCallees = bridge.findMethod {
+            matcher {
+                usingStrings(RECOMMEND_PRELOAD_AD_STRING)
+            }
+        }.singleOrNull()
+            ?.invokes
+            ?.filter(::isExternalBoolPredicate)
+            .orEmpty()
+
+        val preloadDescriptors = preloadCallees.mapTo(mutableSetOf()) { it.descriptor }
+        val intersected = jumpCallees.filter { it.descriptor in preloadDescriptors }.distinctBy { it.descriptor }
+
+        return intersected.singleOrNull()
+            ?: jumpCallees.distinctBy { it.descriptor }.singleOrNull()
+            ?: preloadCallees.distinctBy { it.descriptor }.singleOrNull()
+    }
+
+    private fun findMasterGate(dualTabGate: MethodData): MethodData? =
+        dualTabGate.invokes
+            .filter { inv ->
+                inv.className == dualTabGate.className &&
+                    inv.descriptor != dualTabGate.descriptor &&
+                    inv.descriptor.endsWith(")Z") &&
+                    inv.paramTypeNames == dualTabGate.paramTypeNames
+            }
+            .distinctBy { it.descriptor }
+            .singleOrNull()
+
+    private fun findRecoPredicate(bridge: DexKitBridge): MethodData? {
+        val scrollerHit = bridge.findMethod {
+            searchPackages("com.qzone.reborn.feedpro.scroller")
+            matcher {
+                usingStrings(PUBLIC_REDDOT_DISMISS_STRING)
+            }
+        }.singleOrNull()
+            ?.invokes
+            ?.filter(::isStaticExternalFeedPredicate)
+            ?.distinctBy { it.descriptor }
+            ?.singleOrNull()
+        if (scrollerHit != null) return scrollerHit
+
+        val headSectionMethod = bridge.findMethod {
+            matcher {
+                declaredClass(FEED_PRO_HEAD_SECTION)
+                usingStrings(RECOMMEND_REASON_STRING)
+            }
+        }.singleOrNull() ?: return null
+
+        val callerParams = headSectionMethod.paramTypeNames.toSet()
+        return headSectionMethod.invokes
+            .filter { inv ->
+                isStaticExternalFeedPredicate(inv) && inv.paramTypeNames.firstOrNull() in callerParams
+            }
+            .distinctBy { it.descriptor }
+            .singleOrNull()
+    }
+
+    private fun isExternalBoolPredicate(method: MethodData): Boolean {
+        if (method.paramCount != 1 || !method.descriptor.endsWith(")Z")) return false
+        val normalizedClass = method.className.replace('/', '.')
+        if (normalizedClass.startsWith("android.") ||
+            normalizedClass.startsWith("java.") ||
+            normalizedClass.startsWith("kotlin.") ||
+            normalizedClass.startsWith("com.tencent.") ||
+            normalizedClass.startsWith("com.qzone.")
+        ) {
+            return false
+        }
+        val paramType = method.paramTypeNames.firstOrNull()?.replace('/', '.') ?: return false
+        return !paramType.startsWith("java.") && !paramType.startsWith("android.") && !paramType.startsWith("kotlin.")
+    }
+
+    private fun isStaticExternalFeedPredicate(method: MethodData): Boolean =
+        Modifier.isStatic(method.modifiers) && isExternalBoolPredicate(method)
 
     private fun findBeanClassFromItemView(): Class<*>? {
         var cls: Class<*>? = itemViewBaseClass ?: return null
@@ -101,8 +185,11 @@ object BlockPublicRecommend : BaseSwitchHookItem() {
         while (cls != null && depth < 6) {
             cls.declaredFields.forEach { field ->
                 val type = field.type
+                val name = type.name
                 if (!type.isPrimitive && !type.isArray && !type.isInterface &&
-                    OBFUSCATED_MODEL.matches(type.name)
+                    !name.startsWith("java.") && !name.startsWith("android.") &&
+                    !name.startsWith("androidx.") && !name.startsWith("kotlin.") &&
+                    !name.startsWith("com.tencent.") && !name.startsWith("com.qzone.")
                 ) {
                     return type
                 }
@@ -114,8 +201,9 @@ object BlockPublicRecommend : BaseSwitchHookItem() {
     }
 
     override fun onHook() {
-
-        gate?.hookReplace(this) { false }
+        listOfNotNull(masterGate, gate)
+            .distinctBy { "${it.declaringClass.name}#${it.name}(${it.parameterTypes.joinToString(",") { p -> p.name }})" }
+            .forEach { it.hookReplace(this) { false } }
 
         installItemFilter()
     }

@@ -13,6 +13,10 @@ import java.lang.reflect.Method
 
 object DexKitCache {
 
+    const val MULTI_DELIMITER = "\n"
+
+    private const val CACHE_SCHEMA_VERSION = 2
+
     var cacheMap = mutableMapOf<String, String>()
 
     private val mapSerializer = MapSerializer(String.serializer(), String.serializer())
@@ -20,7 +24,7 @@ object DexKitCache {
     val cacheFile by lazy {
         File(
             "${HostInfo.moduleDataPath}/global/dexkit",
-            "CacheMap_${HostInfo.versionCode}_${BuildConfig.VERSION_CODE}"
+            "CacheMap_${HostInfo.versionCode}_${BuildConfig.VERSION_CODE}_s$CACHE_SCHEMA_VERSION"
         )
     }
 
@@ -31,13 +35,40 @@ object DexKitCache {
 
     fun saveCache() = ObjectStore.save(cacheFile, cacheMap.toMap(), mapSerializer)
 
+    fun encodeDescriptors(descriptors: Collection<String>): String =
+        descriptors.asSequence()
+            .filter(String::isNotBlank)
+            .distinct()
+            .joinToString(MULTI_DELIMITER)
+
+    fun decodeDescriptors(encoded: String?): List<String> =
+        encoded?.split(MULTI_DELIMITER)
+            ?.filter(String::isNotBlank)
+            .orEmpty()
+
     fun getClass(key: String): Class<*> =
-        cacheMap[key]?.let {
-            DexClass(it).getInstance(ClassUtils.hostClassLoader)
-        } ?: throw ClassNotFoundException(key)
+        getClassOrNull(key) ?: throw ClassNotFoundException(key)
+
+    fun getClassOrNull(key: String): Class<*>? =
+        cacheMap[key]?.takeIf(String::isNotBlank)?.let {
+            runCatching { DexClass(it).getInstance(ClassUtils.hostClassLoader) }.getOrNull()
+        }
+
+    fun getClasses(key: String): List<Class<*>> =
+        decodeDescriptors(cacheMap[key]).mapNotNull { descriptor ->
+            runCatching { DexClass(descriptor).getInstance(ClassUtils.hostClassLoader) }.getOrNull()
+        }
 
     fun getMethod(key: String): Method =
-        cacheMap[key]?.let {
-            DexMethod(it).getMethodInstance(ClassUtils.hostClassLoader)
-        } ?: throw NoSuchMethodException(key)
+        getMethodOrNull(key) ?: throw NoSuchMethodException(key)
+
+    fun getMethodOrNull(key: String): Method? =
+        cacheMap[key]?.takeIf(String::isNotBlank)?.let {
+            runCatching { DexMethod(it).getMethodInstance(ClassUtils.hostClassLoader) }.getOrNull()
+        }
+
+    fun getMethods(key: String): List<Method> =
+        decodeDescriptors(cacheMap[key]).mapNotNull { descriptor ->
+            runCatching { DexMethod(descriptor).getMethodInstance(ClassUtils.hostClassLoader) }.getOrNull()
+        }
 }

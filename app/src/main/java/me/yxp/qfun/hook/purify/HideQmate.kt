@@ -7,9 +7,10 @@ import me.yxp.qfun.utils.hook.doNothing
 import me.yxp.qfun.utils.hook.returnConstant
 import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.reflect.clazz
-import me.yxp.qfun.utils.reflect.findMethod
 import me.yxp.qfun.utils.reflect.findMethodOrNull
+import me.yxp.qfun.utils.reflect.findMethods
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 
 @HookItemAnnotation(
     "隐藏秋秋人",
@@ -25,8 +26,8 @@ object HideQmate : BaseSwitchHookItem() {
     private const val SWITCHER = "com.tencent.mobileqq.qmate.api.QmateSwitcher"
     private const val REPOSITORY = "com.tencent.ntcompose.business.qmate.home.repo.QmateRepository"
 
-    private lateinit var isQmateEnable: Method
-    private lateinit var isQmateSwitchOn: Method
+    private var isQmateEnable: Method? = null
+    private var isQmateSwitchOn: Method? = null
     private var isServiceEnable: Method? = null
     private var isConversationEnable: Method? = null
     private var switcherSwitch: Method? = null
@@ -36,14 +37,12 @@ object HideQmate : BaseSwitchHookItem() {
 
         if (!HostInfo.isQQ) return false
 
-        val impl = API_IMPL.clazz ?: return false
-
-        isQmateEnable = impl.findMethod {
+        val impl = API_IMPL.clazz
+        isQmateEnable = impl?.findMethodOrNull {
             name = "isQmateEnable"
             returnType = boolean
         }
-
-        isQmateSwitchOn = impl.findMethod {
+        isQmateSwitchOn = impl?.findMethodOrNull {
             name = "isQmateSwitchOn"
             returnType = boolean
             paramTypes(long)
@@ -59,10 +58,12 @@ object HideQmate : BaseSwitchHookItem() {
             returnType = boolean
         }
 
-        switcherSwitch = SWITCHER.clazz?.findMethodOrNull {
-            name = "a"
+        switcherSwitch = SWITCHER.clazz?.findMethods {
             returnType = boolean
             paramCount = 0
+        }?.let { candidates ->
+            candidates.singleOrNull()
+                ?: candidates.singleOrNull { Modifier.isStatic(it.modifiers) }
         }
 
         val function1 = "kotlin.jvm.functions.Function1".clazz
@@ -73,12 +74,21 @@ object HideQmate : BaseSwitchHookItem() {
             }
         }
 
-        return super.onInit()
+        val hasAny = listOfNotNull(
+            isQmateEnable,
+            isQmateSwitchOn,
+            isServiceEnable,
+            isConversationEnable,
+            switcherSwitch,
+            getQmateInfo
+        ).isNotEmpty()
+
+        return hasAny && super.onInit()
     }
 
     override fun onHook() {
-        isQmateEnable.returnConstant(this, false)
-        isQmateSwitchOn.returnConstant(this, false)
+        isQmateEnable?.returnConstant(this, false)
+        isQmateSwitchOn?.returnConstant(this, false)
         isServiceEnable?.returnConstant(this, false)
         isConversationEnable?.returnConstant(this, false)
         switcherSwitch?.returnConstant(this, false)

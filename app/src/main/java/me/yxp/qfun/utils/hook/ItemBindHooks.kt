@@ -16,12 +16,13 @@ object ItemBindHooks {
         "com.tencent.biz.richframework.part.block.base.BaseListViewAdapter",
         "com.tencent.biz.richframework.part.block.base.PullLoadMoreAdapter",
         "com.tencent.biz.richframework.part.block.BlockMerger",
-        "com.qzone.reborn.base.c",
-        "com.qzone.reborn.feedpro.block.l",
+        // 通过非混淆子类沿 superclass 链动态发现 feedpro/feedx 基类 Adapter（含混淆短包名版本）
+        "com.qzone.reborn.feedpro.block.QzoneFeedProRecommendFeedAdapter",
+        "com.qzone.reborn.feedx.block.QZoneFeedxEventTagListAdapter",
         "androidx.recyclerview.widget.RecyclerView\$Adapter"
     )
 
-    private val BIND_METHODS = listOf("onBindViewHolder", "bindViewHolder")
+    private val BIND_METHODS = listOf("onBindViewHolder", "onBindItemViewHolder", "bindViewHolder")
 
     private val hooked = mutableSetOf<String>()
 
@@ -33,13 +34,14 @@ object ItemBindHooks {
         BIND_CLASSES.forEach { className ->
             var cls = runCatching { ClassUtils.loadClassOrNull(className) }.getOrNull()
             var depth = 0
-            while (cls != null && depth < 8) {
+            while (cls != null && depth < 10) {
                 val target = cls
                 BIND_METHODS.forEach { methodName ->
                     runCatching {
                         target.findMethods { name = methodName }.forEach { method ->
                             if (Modifier.isAbstract(method.modifiers)) return@forEach
-                            val key = "${owner.name}|${target.name}#${method.name}#${method.parameterCount}"
+                            val sig = method.parameterTypes.joinToString(",") { it.name }
+                            val key = "${owner.name}|${target.name}#${method.name}($sig)"
                             if (!hooked.add(key)) return@forEach
                             method.hookAfter(owner) { param ->
                                 val holder = param.args.firstOrNull() ?: return@hookAfter
@@ -51,7 +53,7 @@ object ItemBindHooks {
                     }.onFailure { LogUtils.e(owner.name, it) }
                 }
                 cls = target.superclass?.takeIf {
-                    it.name.startsWith("com.") || it.name.startsWith("androidx.")
+                    it != Any::class.java && !it.name.startsWith("java.")
                 }
                 depth++
             }

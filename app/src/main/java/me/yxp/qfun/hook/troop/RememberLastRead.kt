@@ -17,9 +17,8 @@ import me.yxp.qfun.plugin.view.PluginViewLoader
 import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.io.ObjectStore
 import me.yxp.qfun.utils.qq.QQCurrentEnv
-import me.yxp.qfun.utils.reflect.findMethod
-import me.yxp.qfun.utils.reflect.newInstanceWithArgs
-import me.yxp.qfun.utils.reflect.toClass
+import me.yxp.qfun.utils.reflect.ClassUtils
+import me.yxp.qfun.utils.reflect.findMethodOrNull
 import java.io.File
 import java.lang.reflect.Constructor
 import java.lang.reflect.Method
@@ -36,8 +35,14 @@ object RememberLastRead :
     override val defaultConfig = RememberLastReadConfig()
     override val configPresentation: ConfigPresentation = ConfigPresentation.SHEET
 
-    private lateinit var sendIntent: Method
-    private lateinit var cotr: Constructor<*>
+    private const val VM_MESSENGER_CLASS = "com.tencent.mvi.base.route.VMMessenger"
+    private const val NAVIGATE_EVENT_CLASS = "com.tencent.mobileqq.aio.event.MsgNavigationEvent\$NavigateBySeqEvent"
+    private const val DEFAULT_MARKER_CLASS = "kotlin.jvm.internal.DefaultConstructorMarker"
+
+    private var sendIntent: Method? = null
+    private var cotr: Constructor<*>? = null
+    private var navEventClass: Class<*>? = null
+    private var hideMethod: Method? = null
 
     private val seqSerializer = MapSerializer(String.serializer(), Long.serializer())
     private var seqMap = mutableMapOf<String, Long>()
@@ -61,21 +66,26 @@ object RememberLastRead :
 
         loadSeqMap()
 
-        val vmMessenger = "com.tencent.mvi.base.route.VMMessenger".toClass
-        cotr = vmMessenger.constructors.single {
+        val vmMessenger = ClassUtils.loadClassOrNull(VM_MESSENGER_CLASS) ?: return false
+        cotr = vmMessenger.constructors.singleOrNull {
             it.parameterCount == 2 && it.parameterTypes.contains(Boolean::class.javaPrimitiveType)
-        }
-        sendIntent = vmMessenger.findMethod {
+        } ?: vmMessenger.constructors.firstOrNull {
+            it.parameterTypes.contains(Boolean::class.javaPrimitiveType) &&
+                it.parameterTypes.none { t -> t.name == DEFAULT_MARKER_CLASS }
+        } ?: return false
+        sendIntent = vmMessenger.findMethodOrNull {
             returnType = void
             paramTypes(MsgIntent::class.java)
-        }
+        } ?: return false
+        navEventClass = ClassUtils.loadClassOrNull(NAVIGATE_EVENT_CLASS) ?: return false
+        hideMethod = runCatching { AIODelegate::class.java.getDeclaredMethod("hide") }.getOrNull()
 
         return super.onInit()
     }
 
     override fun onHook() {
-
-        cotr.hookAfter(this) { param ->
+        val targetCtor = cotr ?: return
+        targetCtor.hookAfter(this) { param ->
             val contact = PluginViewLoader.currentContact
             val seq = seqMap[contact.peerUid]
             if (contact.chatType != 2 || seq == null) return@hookAfter
@@ -94,7 +104,7 @@ object RememberLastRead :
             }
         }
 
-        AIODelegate::class.java.getDeclaredMethod("hide").hookAfter(this) {
+        hideMethod?.hookAfter(this) {
             dismissChip()
         }
     }
@@ -112,19 +122,156 @@ object RememberLastRead :
     }
 
     private fun navigate(target: Any, seq: Long, delay: Long) {
-        val intent = $$"com.tencent.mobileqq.aio.event.MsgNavigationEvent$NavigateBySeqEvent"
-            .toClass.newInstanceWithArgs("", seq, 0L, false, null, false, false, null, 228, null)
+        val eventClass = navEventClass ?: return
+        val sender = sendIntent ?: return
+        val intent = createNavigateEvent(eventClass, seq) ?: return
 
         if (delay <= 0) {
             if (isFromHistory()) return
-            runCatching { sendIntent.invoke(target, intent) }
+            runCatching { sender.invoke(target, intent) }
             return
         }
 
         ModuleScope.launchMainDelayed(delay) {
             if (isFromHistory()) return@launchMainDelayed
-            runCatching { sendIntent.invoke(target, intent) }
+            runCatching { sender.invoke(target, intent) }
         }
+    }
+
+    private fun createNavigateEvent(eventClass: Class<*>, seq: Long): Any? {
+        val ctors = eventClass.declaredConstructors
+        val defaultCtors = ctors.filter { ctor ->
+            val params = ctor.parameterTypes
+            params.size >= 4 &&
+                params[0] == String::class.java &&
+                params.last().name == DEFAULT_MARKER_CLASS &&
+                params[params.lastIndex - 1] == Int::class.javaPrimitiveType
+        }
+        defaultCtors.forEach { ctor ->
+            runCatching {
+                val args = buildDefaultCtorArgs(ctor.parameterTypes, seq)
+                ctor.isAccessible = true
+                return ctor.newInstance(*args)
+            }
+        }
+
+        val primaryCtors = ctors.filter { ctor ->
+            val params = ctor.parameterTypes
+            params.size >= 2 &&
+                params[0] == String::class.java &&
+                params.any { it == Long::class.javaPrimitiveType || it == Long::class.javaObjectType } &&
+                params.none { it.name == DEFAULT_MARKER_CLASS }
+        }.sortedBy { it.parameterCount }
+        primaryCtors.forEach { ctor ->
+            runCatching {
+                val args = buildPrimaryCtorArgs(ctor.parameterTypes, seq)
+                ctor.isAccessible = true
+                return ctor.newInstance(*args)
+            }
+        }
+
+        return null
+    }
+
+    internal fun buildDefaultCtorArgs(paramTypes: Array<Class<*>>, seq: Long): Array<Any?> {
+        val argCount = paramTypes.size - 2
+        // 保持 9.3.25~9.3.70 已知 8 业务参数构造器的精确掩码 (228 = 4|32|64|128)
+        if (argCount == 8 &&
+            paramTypes[0] == String::class.java &&
+            paramTypes[1] == Long::class.javaPrimitiveType &&
+            paramTypes[2] == Long::class.javaPrimitiveType &&
+            paramTypes[3] == Boolean::class.javaPrimitiveType &&
+            paramTypes[5] == Boolean::class.javaPrimitiveType &&
+            paramTypes[6] == Boolean::class.javaPrimitiveType
+        ) {
+            return arrayOf("", seq, 0L, false, null, false, false, null, 228, null)
+        }
+
+        val args = arrayOfNulls<Any?>(paramTypes.size)
+        var usedSeq = false
+        var mask = 0
+        for (i in 0 until argCount) {
+            val type = paramTypes[i]
+            when {
+                type == String::class.java -> {
+                    args[i] = ""
+                    if (i != 0) mask = mask or (1 shl i)
+                }
+
+                type == Long::class.javaPrimitiveType || type == Long::class.javaObjectType -> {
+                    if (!usedSeq) {
+                        args[i] = seq
+                        usedSeq = true
+                    } else {
+                        args[i] = 0L
+                        mask = mask or (1 shl i)
+                    }
+                }
+
+                type == Boolean::class.javaPrimitiveType || type == Boolean::class.javaObjectType -> {
+                    args[i] = false
+                    mask = mask or (1 shl i)
+                }
+
+                type == Int::class.javaPrimitiveType || type == Int::class.javaObjectType -> {
+                    args[i] = 0
+                    mask = mask or (1 shl i)
+                }
+
+                type == Double::class.javaPrimitiveType || type == Double::class.javaObjectType -> {
+                    args[i] = 0.0
+                    mask = mask or (1 shl i)
+                }
+
+                type == Float::class.javaPrimitiveType || type == Float::class.javaObjectType -> {
+                    args[i] = 0f
+                    mask = mask or (1 shl i)
+                }
+
+                type == Short::class.javaPrimitiveType || type == Short::class.javaObjectType -> {
+                    args[i] = 0.toShort()
+                    mask = mask or (1 shl i)
+                }
+
+                type == Byte::class.javaPrimitiveType || type == Byte::class.javaObjectType -> {
+                    args[i] = 0.toByte()
+                    mask = mask or (1 shl i)
+                }
+
+                else -> {
+                    args[i] = null
+                    mask = mask or (1 shl i)
+                }
+            }
+        }
+        args[argCount] = mask
+        args[argCount + 1] = null
+        return args
+    }
+
+    internal fun buildPrimaryCtorArgs(paramTypes: Array<Class<*>>, seq: Long): Array<Any?> {
+        val args = arrayOfNulls<Any?>(paramTypes.size)
+        var usedSeq = false
+        for (i in paramTypes.indices) {
+            val type = paramTypes[i]
+            args[i] = when {
+                type == String::class.java -> ""
+                type == Long::class.javaPrimitiveType || type == Long::class.javaObjectType -> {
+                    if (!usedSeq) {
+                        usedSeq = true
+                        seq
+                    } else 0L
+                }
+                type == Boolean::class.javaPrimitiveType || type == Boolean::class.javaObjectType -> false
+                type == Int::class.javaPrimitiveType || type == Int::class.javaObjectType -> 0
+                type == Double::class.javaPrimitiveType || type == Double::class.javaObjectType -> 0.0
+                type == Float::class.javaPrimitiveType || type == Float::class.javaObjectType -> 0f
+                type == Short::class.javaPrimitiveType || type == Short::class.javaObjectType -> 0.toShort()
+                type == Byte::class.javaPrimitiveType || type == Byte::class.javaObjectType -> 0.toByte()
+                else -> null
+            }
+        }
+        return args
     }
 
     private fun showChip(peerUid: String, retry: Int = 0) {

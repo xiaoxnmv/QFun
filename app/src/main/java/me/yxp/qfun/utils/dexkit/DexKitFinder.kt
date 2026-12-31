@@ -54,21 +54,29 @@ object DexKitFinder {
                 add(MessageTool)
             }
 
-            val allQueries = tasks.flatMap { task ->
+            val singleQueries = tasks.flatMap { task ->
                 runCatching {
                     task.getQueryMap().entries.map { (name, query) -> Triple(task, name, query) }
                 }.onFailure {
                     LogUtils.e(task.TAG, it)
                 }.getOrDefault(emptyList())
             }
-            val total = allQueries.size
+            val multiQueries = tasks.flatMap { task ->
+                runCatching {
+                    task.getMultiQueryMap().entries.map { (name, query) -> Triple(task, name, query) }
+                }.onFailure {
+                    LogUtils.e(task.TAG, it)
+                }.getOrDefault(emptyList())
+            }
+            val customTasks = tasks.filter { it.hasCustomResolver }
+            val total = singleQueries.size + multiQueries.size + customTasks.size
             var completed = 0
             var matched = 0
             dialog.updateProgress(0, total, "正在初始化索引...", 0)
 
             val sourceDir = HostInfo.hostContext.applicationInfo.sourceDir
             DexKitBridge.create(sourceDir).use { bridge ->
-                allQueries.forEach { (task, name, query) ->
+                singleQueries.forEach { (task, name, query) ->
                     val tip = "${task.TAG}->$name"
                     dialog.updateProgress(completed, total, tip, matched)
                     runCatching {
@@ -80,6 +88,44 @@ object DexKitFinder {
 
                             is FindMethod -> bridge.findMethod(query).singleOrNull()?.let {
                                 DexKitCache.cacheMap[tip] = it.descriptor
+                                matched += 1
+                            }
+                        }
+                    }.onFailure { LogUtils.e(task.TAG, it) }
+                    completed += 1
+                    dialog.updateProgress(completed, total, tip, matched)
+                }
+
+                multiQueries.forEach { (task, name, query) ->
+                    val tip = "${task.TAG}->$name"
+                    dialog.updateProgress(completed, total, tip, matched)
+                    runCatching {
+                        val descriptors = when (query) {
+                            is FindClass -> bridge.findClass(query).map { it.descriptor }
+                            is FindMethod -> bridge.findMethod(query).map { it.descriptor }
+                            else -> emptyList()
+                        }
+                        if (descriptors.isNotEmpty()) {
+                            DexKitCache.cacheMap[tip] = DexKitCache.encodeDescriptors(descriptors)
+                            matched += 1
+                        }
+                    }.onFailure { LogUtils.e(task.TAG, it) }
+                    completed += 1
+                    dialog.updateProgress(completed, total, tip, matched)
+                }
+
+                customTasks.forEach { task ->
+                    val tip = "${task.TAG}->resolve"
+                    dialog.updateProgress(completed, total, tip, matched)
+                    runCatching {
+                        val resolved = task.resolveWithBridge(bridge)
+                        if (resolved.isNotEmpty()) {
+                            resolved.forEach { (name, encoded) ->
+                                if (encoded.isNotBlank()) {
+                                    DexKitCache.cacheMap["${task.TAG}->$name"] = encoded
+                                }
+                            }
+                            if (resolved.values.any(String::isNotBlank)) {
                                 matched += 1
                             }
                         }
@@ -99,13 +145,35 @@ object DexKitFinder {
 
 interface DexKitTask {
 
-    fun getQueryMap(): Map<String, BaseMatcher>
+    val hasCustomResolver: Boolean get() = false
+
+    fun getQueryMap(): Map<String, BaseMatcher> = emptyMap()
+
+    fun getMultiQueryMap(): Map<String, BaseMatcher> = emptyMap()
+
+    fun resolveWithBridge(bridge: DexKitBridge): Map<String, String> = emptyMap()
 
     fun requireClass(name: String): Class<*> {
         return DexKitCache.getClass("${TAG}->$name")
     }
 
+    fun requireClassOrNull(name: String): Class<*>? {
+        return DexKitCache.getClassOrNull("${TAG}->$name")
+    }
+
+    fun requireClasses(name: String): List<Class<*>> {
+        return DexKitCache.getClasses("${TAG}->$name")
+    }
+
     fun requireMethod(name: String): Method {
         return DexKitCache.getMethod("${TAG}->$name")
+    }
+
+    fun requireMethodOrNull(name: String): Method? {
+        return DexKitCache.getMethodOrNull("${TAG}->$name")
+    }
+
+    fun requireMethods(name: String): List<Method> {
+        return DexKitCache.getMethods("${TAG}->$name")
     }
 }

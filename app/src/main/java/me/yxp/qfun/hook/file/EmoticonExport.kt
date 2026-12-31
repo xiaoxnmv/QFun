@@ -22,13 +22,14 @@ import me.yxp.qfun.utils.log.LogUtils
 import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.qq.QQCurrentEnv
 import me.yxp.qfun.utils.qq.Toasts
-import me.yxp.qfun.utils.reflect.callMethod
 import me.yxp.qfun.utils.reflect.clazz
 import me.yxp.qfun.utils.reflect.findMethodOrNull
 import java.io.File
+import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 
@@ -51,9 +52,12 @@ object EmoticonExport : BaseClickableHookItem<EmoticonExportConfig>(EmoticonExpo
     private val decodeDispatcher = Dispatchers.IO.limitedParallelism(4)
 
     private val thumbCache = ConcurrentHashMap<String, ImageBitmap>()
+    private val fieldCache = ConcurrentHashMap<String, Optional<Field>>()
+    private val getterCache = ConcurrentHashMap<String, Optional<Method>>()
 
     val exportDir: String get() = "${QQCurrentEnv.currentDir}emoticon"
 
+    private var favUtilsClass: Class<*>? = null
     private var apiMethod: Method? = null
     private var dataMethod: Method? = null
 
@@ -65,10 +69,13 @@ object EmoticonExport : BaseClickableHookItem<EmoticonExportConfig>(EmoticonExpo
             name = "api"
             paramTypes(Class::class.java)
         }
-        dataMethod = FAV_UTILS.clazz?.findMethodOrNull {
+        favUtilsClass = FAV_UTILS.clazz
+        dataMethod = favUtilsClass?.findMethodOrNull {
             name = "getEmoticonData"
             paramCount = 0
-        }
+        } ?: favUtilsClass?.declaredMethods?.singleOrNull {
+            it.parameterCount == 0 && List::class.java.isAssignableFrom(it.returnType)
+        }?.apply { isAccessible = true }
 
         return super.onInit()
     }
@@ -77,8 +84,13 @@ object EmoticonExport : BaseClickableHookItem<EmoticonExportConfig>(EmoticonExpo
 
     fun loadEmoticons(): EmoticonLoadResult = try {
         val api = apiMethod ?: error("未找到 $QROUTE.api")
-        val utilsClass = FAV_UTILS.clazz ?: error("未找到 $FAV_UTILS")
-        val method = dataMethod ?: error("未找到 $FAV_UTILS.getEmoticonData")
+        val utilsClass = favUtilsClass ?: FAV_UTILS.clazz ?: error("未找到 $FAV_UTILS")
+        val method = dataMethod ?: utilsClass.findMethodOrNull {
+            name = "getEmoticonData"
+            paramCount = 0
+        } ?: utilsClass.declaredMethods.singleOrNull {
+            it.parameterCount == 0 && List::class.java.isAssignableFrom(it.returnType)
+        }?.apply { isAccessible = true } ?: error("未找到 $FAV_UTILS.getEmoticonData")
         val service = api.invoke(null, utilsClass) ?: error("QRoute.api 返回 null")
         val data = method.invoke(service)
 
@@ -135,7 +147,28 @@ object EmoticonExport : BaseClickableHookItem<EmoticonExportConfig>(EmoticonExpo
     }.getOrNull()
 
     private fun fromDrawable(context: Context, item: Any): ImageBitmap? = runCatching {
-        val drawable = item.callMethod("getDrawable", context, 1f) as? Drawable
+        val cls = item.javaClass
+        val drawableWithDensity = generateSequence(cls) { it.superclass }
+            .takeWhile { it != Any::class.java }
+            .firstNotNullOfOrNull { c ->
+                c.findMethodOrNull {
+                    name = "getDrawable"
+                    paramTypes(Context::class.java, Float::class.javaPrimitiveType)
+                }
+            }
+        val drawable = if (drawableWithDensity != null) {
+            drawableWithDensity.invoke(item, context, 1f) as? Drawable
+        } else {
+            val drawableSimple = generateSequence(cls) { it.superclass }
+                .takeWhile { it != Any::class.java }
+                .firstNotNullOfOrNull { c ->
+                    c.findMethodOrNull {
+                        name = "getDrawable"
+                        paramTypes(Context::class.java)
+                    }
+                }
+            drawableSimple?.invoke(item, context) as? Drawable
+        }
         drawable?.toBitmap(128, 128)?.asImageBitmap()
     }.getOrNull()
 
@@ -144,11 +177,35 @@ object EmoticonExport : BaseClickableHookItem<EmoticonExportConfig>(EmoticonExpo
     }.getOrDefault("unknown")
 
     internal fun Any.field(name: String): String? = runCatching {
-        generateSequence(this::class.java) { it.superclass }
-            .mapNotNull { clazz -> runCatching { clazz.getDeclaredField(name) }.getOrNull() }
-            .firstOrNull()
-            ?.apply { isAccessible = true }
-            ?.get(this) as? String
+        val cls = this::class.java
+        val key = "${cls.name}#$name"
+        val cachedField = fieldCache.getOrPut(key) {
+            val found = generateSequence(cls) { it.superclass }
+                .takeWhile { it != Any::class.java }
+                .mapNotNull { clazz -> runCatching { clazz.getDeclaredField(name) }.getOrNull() }
+                .firstOrNull()
+                ?.apply { isAccessible = true }
+            Optional.ofNullable(found)
+        }.orElse(null)
+
+        val fieldValue = cachedField?.get(this) as? String
+        if (!fieldValue.isNullOrBlank()) return@runCatching fieldValue
+
+        val getterName = "get${name.replaceFirstChar { it.uppercaseChar() }}"
+        val cachedGetter = getterCache.getOrPut("${cls.name}#$getterName") {
+            val found = generateSequence(cls) { it.superclass }
+                .takeWhile { it != Any::class.java }
+                .firstNotNullOfOrNull { clazz ->
+                    clazz.findMethodOrNull {
+                        this.name = getterName
+                        paramCount = 0
+                        returnType = string
+                    }
+                }
+            Optional.ofNullable(found)
+        }.orElse(null)
+
+        cachedGetter?.invoke(this) as? String
     }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.removePrefix("file://")
 
     fun export(items: List<Any>) {

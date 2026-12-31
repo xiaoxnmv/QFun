@@ -6,18 +6,22 @@ import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.conf.AdConfig
 import me.yxp.qfun.hook.base.BaseClickableHookItem
 import me.yxp.qfun.hook.base.ConfigPresentation
+import me.yxp.qfun.utils.dexkit.DexKitCache
 import me.yxp.qfun.utils.dexkit.DexKitTask
 import me.yxp.qfun.utils.hook.ItemBindHooks
 import me.yxp.qfun.utils.hook.hookReplace
 import me.yxp.qfun.utils.hook.invokeOriginal
 import me.yxp.qfun.utils.log.LogUtils
 import me.yxp.qfun.utils.qq.HostInfo
+import me.yxp.qfun.utils.reflect.ClassUtils
 import me.yxp.qfun.utils.reflect.clazz
 import me.yxp.qfun.utils.reflect.findMethodOrNull
 import me.yxp.qfun.utils.reflect.findMethods
+import org.luckypray.dexkit.DexKitBridge
 import org.luckypray.dexkit.query.FindMethod
 import org.luckypray.dexkit.query.base.BaseMatcher
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 
 @HookItemAnnotation(
     "广告净化",
@@ -30,49 +34,27 @@ object AdBlock : BaseClickableHookItem<AdConfig>(AdConfig.serializer()), DexKitT
     override val configPresentation: ConfigPresentation = ConfigPresentation.PAGE
 
     override val isNeedRestart: Boolean = true
+    override val hasCustomResolver: Boolean = true
 
     private const val QZONE_FEED_TYPE = "com.qzone.reborn.feedx.itemview.QZoneFeedType"
+    private const val QZONE_FEEDX_AD_PACKAGE = "com.qzone.reborn.feedx.itemview.ad"
 
-    private val QZONE_AD_DETECTORS = listOf(
-        "com.qzone.reborn.feedx.itemview.ad.a",
-        "com.qzone.reborn.feedx.itemview.ad.b",
-        "com.qzone.reborn.feedx.itemview.ad.c",
-        "com.qzone.reborn.feedx.itemview.ad.d",
-        "com.qzone.reborn.feedx.itemview.ad.gesturestage.a",
-        "com.qzone.reborn.feedx.itemview.ad.gesturestage.b",
-        "com.qzone.reborn.feedx.itemview.ad.shake.a",
-        "com.qzone.reborn.feedx.itemview.ad.shake.b",
-        "com.qzone.reborn.feedx.itemview.ad.shake.c",
-        "com.qzone.reborn.feedx.itemview.ad.shake.d",
-        "com.qzone.reborn.feedx.itemview.ad.shake.e",
-        "com.qzone.reborn.feedx.itemview.ad.shake.f",
-        "com.qzone.reborn.feedx.itemview.ad.tianshu.a",
-        "com.qzone.reborn.feedx.itemview.ad.tianshu.b",
-        "com.qzone.reborn.feedx.itemview.ad.tianshu.e"
-    )
+    private const val FEED_PRO_TYPE = "com.qzone.reborn.feedpro.itemview.QzoneFeedProType"
+    private const val QZONE_FEEDPRO_AD_PACKAGE = "com.qzone.reborn.feedpro.itemview.ad"
+
+    private const val AD_ITEM_VIEW_PACKAGE = ".itemview.ad."
+
+    private const val KEY_FEEDX_AD_DETECTORS = "feedxAdDetectors"
+    private const val KEY_FEEDPRO_AD_DETECTORS = "feedproAdDetectors"
+    private const val KEY_RECOMMEND_PRELOAD_AD = "recommendPreloadAd"
 
     private var feedTypeClass: Class<*>? = null
     private var hideType: Any? = null
+    private var feedxAdDetectors: List<Method> = emptyList()
 
-    private const val FEED_PRO_TYPE = "com.qzone.reborn.feedpro.itemview.QzoneFeedProType"
-
-    private val FEED_PRO_AD_DETECTORS = listOf(
-        "com.qzone.reborn.feedpro.itemview.ad.detector.a",
-        "com.qzone.reborn.feedpro.itemview.ad.detector.b",
-        "com.qzone.reborn.feedpro.itemview.ad.detector.c",
-        "com.qzone.reborn.feedpro.itemview.ad.detector.d",
-        "com.qzone.reborn.feedpro.itemview.ad.detector.e",
-        "com.qzone.reborn.feedpro.itemview.ad.detector.f",
-        "com.qzone.reborn.feedpro.itemview.ad.detector.g",
-        "com.qzone.reborn.feedpro.itemview.ad.detector.h",
-        "com.qzone.reborn.feedpro.itemview.ad.detector.i",
-        "com.qzone.reborn.feedpro.itemview.ad.detector.j",
-        "com.qzone.reborn.feedpro.itemview.ad.detector.k"
-    )
-
+    private var feedProTypeClass: Class<*>? = null
     private var feedProEmptyType: Any? = null
-
-    private const val AD_ITEM_VIEW_PACKAGE = ".itemview.ad."
+    private var feedProAdDetectors: List<Method> = emptyList()
 
     private var recommendPreloadAd: Method? = null
 
@@ -85,40 +67,37 @@ object AdBlock : BaseClickableHookItem<AdConfig>(AdConfig.serializer()), DexKitT
         feedTypeClass = QZONE_FEED_TYPE.clazz
         hideType = feedTypeClass?.enumConstants
             ?.firstOrNull { (it as? Enum<*>)?.name == "UNIQUE_TYPE_HIDE" }
+        feedxAdDetectors = requireMethods(KEY_FEEDX_AD_DETECTORS)
 
-        feedProEmptyType = FEED_PRO_TYPE.clazz?.enumConstants
+        feedProTypeClass = FEED_PRO_TYPE.clazz
+        feedProEmptyType = feedProTypeClass?.enumConstants
             ?.firstOrNull { (it as? Enum<*>)?.name == "UNIQUE_TYPE_UNKNOWN" }
+        feedProAdDetectors = requireMethods(KEY_FEEDPRO_AD_DETECTORS)
 
-        recommendPreloadAd = runCatching { requireMethod("recommendPreloadAd") }.getOrNull()
+        recommendPreloadAd = requireMethodOrNull(KEY_RECOMMEND_PRELOAD_AD)
+
+        LogUtils.d(
+            "AdBlock: FeedX-detectors=${feedxAdDetectors.size} (hide=${hideType != null}), " +
+                "FeedPro-detectors=${feedProAdDetectors.size} (empty=${feedProEmptyType != null}), " +
+                "recommendPreloadAd=${recommendPreloadAd != null}"
+        )
 
         return super.onInit()
     }
 
     override fun onHook() {
 
-        val typeClass = feedTypeClass
         val hidden = hideType
-        if (typeClass != null && hidden != null) {
-            QZONE_AD_DETECTORS.forEach { name ->
-                name.clazz
-                    ?.findMethodOrNull {
-                        returnType = typeClass
-                        paramCount = 0
-                    }
-                    ?.hookReplace(this) { param ->
-                        if (blocked(AdConfig.QZONE_FEED)) hidden else param.invokeOriginal()
-                    }
+        if (hidden != null) {
+            feedxAdDetectors.forEach { method ->
+                method.hookReplace(this) { param ->
+                    if (blocked(AdConfig.QZONE_FEED)) hidden else param.invokeOriginal()
+                }
             }
         }
 
-        "com.qzone.reborn.feedx.block.ad".clazz
-            ?.findMethodOrNull {
-                name = "getItemCount"
-                returnType = int
-            }
-            ?.hookReplace(this) { param ->
-                if (blocked(AdConfig.QZONE_FEED)) 0 else param.invokeOriginal()
-            }
+        // 注：旧版硬编码的 com.qzone.reborn.feedx.block.ad 经 9.3.25~9.3.70 字节码验证实为
+        // QZoneFriendFeedXAdapter（主 FeedX 好友动态列表），并非广告 Block，故不再拦截其 getItemCount。
 
         "com.tencent.gdtad.aditem.GdtAdLoader".clazz
             ?.findMethodOrNull {
@@ -157,31 +136,25 @@ object AdBlock : BaseClickableHookItem<AdConfig>(AdConfig.serializer()), DexKitT
             }
         }
 
-        "com.tencent.mobileqq.ad.api.impl.AdApiImpl".clazz.let { api ->
-            api?.findMethodOrNull {
+        "com.tencent.mobileqq.ad.api.impl.AdApiImpl".clazz?.let { api ->
+            api.findMethodOrNull {
                 name = "requestLebaShoppingRedTouchAd"
                 returnType = void
             }?.hookReplace(this) { param ->
                 if (blocked(AdConfig.LEBA_SHOPPING)) null else param.invokeOriginal()
             }
-            api?.findMethodOrNull { name = "getLebaShoppingRedTouchAd" }
+            api.findMethodOrNull { name = "getLebaShoppingRedTouchAd" }
                 ?.hookReplace(this) { param ->
                     if (blocked(AdConfig.LEBA_SHOPPING)) null else param.invokeOriginal()
                 }
         }
 
-        val proType = FEED_PRO_TYPE.clazz
         val proEmpty = feedProEmptyType
-        if (proType != null && proEmpty != null) {
-            FEED_PRO_AD_DETECTORS.forEach { name ->
-                name.clazz
-                    ?.findMethodOrNull {
-                        returnType = proType
-                        paramCount = 0
-                    }
-                    ?.hookReplace(this) { param ->
-                        if (blocked(AdConfig.QZONE_FEED)) proEmpty else param.invokeOriginal()
-                    }
+        if (proEmpty != null) {
+            feedProAdDetectors.forEach { method ->
+                method.hookReplace(this) { param ->
+                    if (blocked(AdConfig.QZONE_FEED)) proEmpty else param.invokeOriginal()
+                }
             }
         }
 
@@ -205,11 +178,78 @@ object AdBlock : BaseClickableHookItem<AdConfig>(AdConfig.serializer()), DexKitT
     }
 
     override fun getQueryMap(): Map<String, BaseMatcher> = mapOf(
-        "recommendPreloadAd" to FindMethod().apply {
+        KEY_RECOMMEND_PRELOAD_AD to FindMethod().apply {
             matcher {
                 usingStrings("handleRecommendFeedPreloadAdRequest skip, not dual tab mode")
             }
         }
     )
+
+    override fun resolveWithBridge(bridge: DexKitBridge): Map<String, String> {
+        val result = linkedMapOf<String, String>()
+
+        val feedxDescriptors = findAdDetectorDescriptors(
+            bridge = bridge,
+            adPackage = QZONE_FEEDX_AD_PACKAGE,
+            returnTypeName = QZONE_FEED_TYPE
+        )
+        if (feedxDescriptors.isNotEmpty()) {
+            result[KEY_FEEDX_AD_DETECTORS] = DexKitCache.encodeDescriptors(feedxDescriptors)
+        }
+
+        val feedproDescriptors = findAdDetectorDescriptors(
+            bridge = bridge,
+            adPackage = QZONE_FEEDPRO_AD_PACKAGE,
+            returnTypeName = FEED_PRO_TYPE
+        )
+        if (feedproDescriptors.isNotEmpty()) {
+            result[KEY_FEEDPRO_AD_DETECTORS] = DexKitCache.encodeDescriptors(feedproDescriptors)
+        }
+
+        return result
+    }
+
+    private fun findAdDetectorDescriptors(
+        bridge: DexKitBridge,
+        adPackage: String,
+        returnTypeName: String
+    ): List<String> {
+        val inPackage = bridge.findMethod {
+            searchPackages(adPackage)
+            matcher {
+                returnType(returnTypeName)
+                paramCount(0)
+            }
+        }.map { it.descriptor }.distinct()
+
+        if (inPackage.isNotEmpty()) return inPackage
+
+        // 兜底：若检测器类被 R8 移入短包名（如 QQ 9.3.25），通过无状态检测器的 ItemView 类型识别
+        return bridge.findMethod {
+            matcher {
+                returnType(returnTypeName)
+                paramCount(0)
+                modifiers(Modifier.PUBLIC)
+            }
+        }.filter { methodData ->
+            runCatching {
+                val clsData = methodData.declaredClass ?: return@runCatching false
+                if (clsData.fields.any { !Modifier.isStatic(it.modifiers) }) return@runCatching false
+                val cls = ClassUtils.loadClassOrNull(clsData.name) ?: return@runCatching false
+                if (Modifier.isAbstract(cls.modifiers) || Modifier.isInterface(cls.modifiers)) {
+                    return@runCatching false
+                }
+                val ctor = cls.getDeclaredConstructor().apply { isAccessible = true }
+                val typeGetter = cls.declaredMethods.firstOrNull {
+                    it.parameterCount == 0 &&
+                        it.returnType == Class::class.java &&
+                        !Modifier.isStatic(it.modifiers) &&
+                        !Modifier.isAbstract(it.modifiers)
+                }?.apply { isAccessible = true } ?: return@runCatching false
+                val itemViewClass = typeGetter.invoke(ctor.newInstance()) as? Class<*>
+                itemViewClass?.name?.contains(AD_ITEM_VIEW_PACKAGE) == true
+            }.getOrDefault(false)
+        }.map { it.descriptor }.distinct()
+    }
 
 }
