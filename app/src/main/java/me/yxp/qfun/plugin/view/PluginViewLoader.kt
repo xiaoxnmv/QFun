@@ -1,6 +1,7 @@
 package me.yxp.qfun.plugin.view
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import com.tencent.mobileqq.activity.ScaleAIOActivity
 import com.tencent.qqnt.aio.activity.AIODelegate
 import me.yxp.qfun.annotation.HookItemAnnotation
@@ -11,6 +12,7 @@ import me.yxp.qfun.plugin.loader.PluginManager
 import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.qq.FriendTool
 import me.yxp.qfun.utils.qq.QQCurrentEnv
+import java.lang.ref.WeakReference
 
 @HookItemAnnotation("监听聊天界面")
 object PluginViewLoader : BaseApiHookItem<Listener>() {
@@ -25,7 +27,11 @@ object PluginViewLoader : BaseApiHookItem<Listener>() {
 
     @SuppressLint("StaticFieldLeak")
     private var currentPluginView: PluginView? = null
+    private var chatActivity = WeakReference<Activity>(null)
     private var aioDelegate: AIODelegate? = null
+    @Volatile var visibleGroup: String? = null
+        private set
+    private val contactField = """(\w+)=([^,)]*)""".toRegex()
 
     val currentContact: PluginContact
         get() = aioDelegate?.let {
@@ -33,28 +39,48 @@ object PluginViewLoader : BaseApiHookItem<Listener>() {
         } ?: PluginContact()
 
     override fun loadHook() {
-
-        AIODelegate::class.java.getDeclaredMethod("show")
-            .hookAfter(this) {
-                aioDelegate = it.thisObject as AIODelegate
-
-                if (currentContact.chatType != 0) {
-                    hideView()
-                    showView()
+        AIODelegate::class.java.getDeclaredMethod("show").hookAfter(this) { param ->
+            val delegate = param.thisObject as AIODelegate
+            aioDelegate = delegate
+            visibleGroup = null
+            val contact = currentContact
+            if (contact.chatType == 0) return@hookAfter
+            if (contact.chatType == 2) visibleGroup = contact.peerUid
+            ModuleScope.launchMainDelayed(1) {
+                if (aioDelegate !== delegate) return@launchMainDelayed
+                val activity = QQCurrentEnv.activity ?: return@launchMainDelayed
+                chatActivity = WeakReference(activity)
+                refreshEntry()
+                if (PluginManager.plugins.any { it.isRunning && it.compiler.menuItems.isNotEmpty() }) {
+                    for (plugin in PluginManager.plugins) {
+                        if (plugin.isRunning) plugin.compiler.callback.chatInterface(contact.chatType, contact.peerUin, contact.peerName)
+                    }
                 }
-
-
             }
-        AIODelegate::class.java.getDeclaredMethod("hide")
-            .hookAfter(this) {
-                if (QQCurrentEnv.activity !is ScaleAIOActivity) hideView()
+        }
+        AIODelegate::class.java.getDeclaredMethod("hide").hookAfter(this) { param ->
+            if (aioDelegate === param.thisObject) visibleGroup = null
+            if (QQCurrentEnv.activity !is ScaleAIOActivity) {
+                currentPluginView?.dismiss()
+                currentPluginView = null
             }
+        }
+    }
 
+    fun refreshEntry() {
+        currentPluginView?.dismiss()
+        currentPluginView = null
+        val activity = chatActivity.get() ?: return
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (PluginEntryMode.FLOATING in PluginEntryConfig.modes && QQCurrentEnv.activity === activity &&
+            PluginManager.plugins.any { it.isRunning && it.compiler.menuItems.isNotEmpty() }
+        ) {
+            currentPluginView = PluginView(activity).also { it.show() }
+        }
     }
 
     private fun parseToPluginContact(input: String): PluginContact {
-        val regex = """(\w+)=([^,)]*)""".toRegex()
-        val map = regex.findAll(input).associate {
+        val map = contactField.findAll(input).associate {
             it.groupValues[1] to it.groupValues[2].trim('\'')
         }
 
@@ -78,23 +104,6 @@ object PluginViewLoader : BaseApiHookItem<Listener>() {
             guild,
             peerName
         )
-    }
-
-    private fun showView() {
-
-        ModuleScope.launchMainDelayed(1) {
-            val activity = QQCurrentEnv.activity ?: return@launchMainDelayed
-
-            if (PluginManager.plugins.any { it.isRunning && it.compiler.menuItems.isNotEmpty() }) {
-                currentPluginView = PluginView(activity)
-                currentPluginView?.show()
-            }
-        }
-    }
-
-    private fun hideView() {
-        currentPluginView?.dismiss()
-        currentPluginView = null
     }
 
 }

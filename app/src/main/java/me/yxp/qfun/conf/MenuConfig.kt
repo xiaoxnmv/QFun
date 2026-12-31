@@ -4,5 +4,6 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class MenuConfig(
+    val hiddenNames: String = "",
     val hiddenKeys: Set<String> = emptySet()
 )

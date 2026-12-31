@@ -4,10 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.View
 import android.widget.ImageView
-import androidx.compose.runtime.Composable
+import androidx.core.view.isVisible
 import com.tencent.mobileqq.aio.msg.AIOMsgItem
 import com.tencent.mobileqq.aio.msglist.holder.component.msgfollow.AIOMsgFollowComponent
 import com.tencent.qqnt.kernel.nativeinterface.IKernelMsgService
+import com.tencent.qqnt.kernel.nativeinterface.MsgConstant
 import com.tencent.qqnt.kernel.nativeinterface.MsgRecord
 import com.tencent.qqnt.kernelpublic.nativeinterface.Contact
 import me.yxp.qfun.R
@@ -16,10 +17,11 @@ import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.conf.RepeatConfig
 import me.yxp.qfun.hook.api.MenuClickListener
 import me.yxp.qfun.hook.base.BaseClickableHookItem
+import me.yxp.qfun.hook.base.ConfigPresentation
 import me.yxp.qfun.plugin.bean.MsgData
-import me.yxp.qfun.ui.pages.configs.RepeatMsgPage
 import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.io.FileUtils
+import me.yxp.qfun.utils.log.LogUtils
 import me.yxp.qfun.utils.qq.QQCurrentEnv
 import me.yxp.qfun.utils.qq.Toasts
 import me.yxp.qfun.utils.reflect.callMethod
@@ -32,7 +34,7 @@ import java.lang.reflect.Method
 
 @HookItemAnnotation(
     "消息复读",
-    "支持快捷图标或长按菜单复读，点击配置具体方式及自定义图标",
+    "支持快捷图标、长按菜单或右滑消息复读，点击配置具体方式及自定义图标",
     HookCategory.CHAT
 )
 object RepeatMsg : BaseClickableHookItem<RepeatConfig>(RepeatConfig.serializer()),
@@ -41,7 +43,7 @@ object RepeatMsg : BaseClickableHookItem<RepeatConfig>(RepeatConfig.serializer()
     override val defaultConfig: RepeatConfig = RepeatConfig()
 
     override val menuKey: String
-        get() = if (config.mode == 1) "[QFun],RepeatMsg,复读,," else ""
+        get() = if (config.enableMenu) "[QFun],RepeatMsg,复读,," else ""
 
     private lateinit var handleIntent: Method
     private var lastClickTime = 0L
@@ -56,12 +58,22 @@ object RepeatMsg : BaseClickableHookItem<RepeatConfig>(RepeatConfig.serializer()
     }
 
     override fun onHook() {
+        runCatching {
+            RepeatMsgSwipe.install(
+                owner = this,
+                canRepeat = ::canSwipeRepeat,
+                repeat = ::performRepeat
+            )
+        }.onFailure {
+            LogUtils.e(this, it)
+        }
+
         handleIntent.hookAfter(this) { param ->
             val lazy = param.thisObject.getObjectByType("kotlin.Lazy".toClass)
             val repeatView = lazy.callMethod("getValue") as ImageView
 
-            if (config.mode != 0) {
-                repeatView.visibility = View.GONE
+            if (!config.enableIcon) {
+                repeatView.isVisible = false
                 return@hookAfter
             }
 
@@ -86,7 +98,23 @@ object RepeatMsg : BaseClickableHookItem<RepeatConfig>(RepeatConfig.serializer()
 
     override fun onClick(msgData: MsgData) = performRepeat(msgData.data)
 
+    private fun canRepeat(msgRecord: MsgRecord): Boolean {
+        if (msgRecord.msgType == MsgConstant.KMSGTYPEWALLET) return false
+        val elements = msgRecord.elements
+        return !elements.isNullOrEmpty()
+    }
+
+    private fun canSwipeRepeat(msgRecord: MsgRecord): Boolean {
+        if (!config.enableSwipe) return false
+        if (msgRecord.msgType == MsgConstant.KMSGTYPEGRAYTIPS) return false
+        return !msgRecord.elements.isNullOrEmpty()
+    }
+
     private fun performRepeat(msgRecord: MsgRecord) {
+        if (!canRepeat(msgRecord)) {
+            Toasts.toast("该消息不支持复读")
+            return
+        }
         val msgService = QQCurrentEnv.kernelMsgService
         if (msgService == null) {
             Toasts.toast("获取消息服务失败")
@@ -156,7 +184,12 @@ object RepeatMsg : BaseClickableHookItem<RepeatConfig>(RepeatConfig.serializer()
 
     override fun saveData() {
         val file = File("${QQCurrentEnv.currentDir}data/repeat")
-        if (FileUtils.ensureFile(file)) {
+        if (bitmap == null) {
+            try {
+                if (file.exists()) file.delete()
+            } catch (_: Exception) {
+            }
+        } else if (FileUtils.ensureFile(file)) {
             FileOutputStream(file).use {
                 bitmap?.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
@@ -164,13 +197,14 @@ object RepeatMsg : BaseClickableHookItem<RepeatConfig>(RepeatConfig.serializer()
         super.saveData()
     }
 
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        RepeatMsgPage(
-            currentConfig = config,
-            bitmap = bitmap,
-            onSave = ::updateConfig,
-            onDismiss = onDismiss
-        )
+    fun resetIcon() {
+        bitmap = null
+        val file = File("${QQCurrentEnv.currentDir}data/repeat")
+        try {
+            if (file.exists()) file.delete()
+        } catch (_: Exception) {
+        }
     }
+
+    override val configPresentation: ConfigPresentation = ConfigPresentation.PAGE
 }

@@ -1,12 +1,11 @@
 package me.yxp.qfun.hook.purify
 
 import android.view.View
-import androidx.compose.runtime.Composable
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.conf.AdConfig
 import me.yxp.qfun.hook.base.BaseClickableHookItem
-import me.yxp.qfun.ui.pages.configs.AdBlockPage
+import me.yxp.qfun.hook.base.ConfigPresentation
 import me.yxp.qfun.utils.dexkit.DexKitTask
 import me.yxp.qfun.utils.hook.ItemBindHooks
 import me.yxp.qfun.utils.hook.hookReplace
@@ -28,6 +27,7 @@ import java.lang.reflect.Method
 object AdBlock : BaseClickableHookItem<AdConfig>(AdConfig.serializer()), DexKitTask {
 
     override val defaultConfig = AdConfig()
+    override val configPresentation: ConfigPresentation = ConfigPresentation.PAGE
 
     override val isNeedRestart: Boolean = true
 
@@ -211,10 +211,5 @@ object AdBlock : BaseClickableHookItem<AdConfig>(AdConfig.serializer()), DexKitT
             }
         }
     )
-
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        AdBlockPage(config, ::updateConfig, onDismiss)
-    }
 
 }

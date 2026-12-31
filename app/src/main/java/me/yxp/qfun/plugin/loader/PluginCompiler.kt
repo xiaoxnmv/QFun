@@ -3,6 +3,7 @@ package me.yxp.qfun.plugin.loader
 import bsh.BshMethod
 import bsh.Interpreter
 import me.yxp.qfun.hook.api.MenuClickListener
+import me.yxp.qfun.hook.api.OnJoinGroupApply
 import me.yxp.qfun.hook.api.OnMenuBuild
 import me.yxp.qfun.hook.api.OnPaiYiPai
 import me.yxp.qfun.hook.api.OnReceiveMsg
@@ -30,7 +31,8 @@ class PluginCompiler(val info: PluginInfo) {
 
     private val api = PluginMethod(this)
     val callback = PluginCallback(this)
-    val loader = FixClassLoader()
+    var loader = FixClassLoader()
+        private set
 
     @Synchronized
     fun start() {
@@ -44,7 +46,9 @@ class PluginCompiler(val info: PluginInfo) {
         if (!scriptFile.exists()) throw IllegalStateException("main.java not found")
 
         try {
+            loader = FixClassLoader()
             interpreter = Interpreter()
+            callback.clearMethodCache()
 
             interpreter.apply {
                 set("context", HostInfo.hostContext)
@@ -64,7 +68,7 @@ class PluginCompiler(val info: PluginInfo) {
             registerCallbacks()
             info.isRunning = true
         } catch (e: Exception) {
-            stop(false)
+            cleanup()
             throw e
         }
     }
@@ -81,6 +85,10 @@ class PluginCompiler(val info: PluginInfo) {
             }
         }
 
+        cleanup()
+    }
+
+    private fun cleanup() {
         try {
             registedActivitys.forEach {
                 DynamicActivityRegistry.unregister(it)
@@ -104,6 +112,7 @@ class PluginCompiler(val info: PluginInfo) {
         OnTroopQuit.addListener(callback.troopQuitListener)
         OnTroopShutUp.addListener(callback.troopShutUpListener)
         OnPaiYiPai.addListener(callback.paiYiPaiListener)
+        OnJoinGroupApply.addListener(callback.joinGroupApplyListener)
         msgMenuItem.forEach { item ->
             val args = item.split(",")
             if (args.size >= 4) {
@@ -124,6 +133,7 @@ class PluginCompiler(val info: PluginInfo) {
         OnTroopQuit.removeListener(callback.troopQuitListener)
         OnTroopShutUp.removeListener(callback.troopShutUpListener)
         OnPaiYiPai.removeListener(callback.paiYiPaiListener)
+        OnJoinGroupApply.removeListener(callback.joinGroupApplyListener)
         msgMenuItem.forEach { item ->
             OnMenuBuild.listenerSet.removeIf { it.menuKey == item }
         }

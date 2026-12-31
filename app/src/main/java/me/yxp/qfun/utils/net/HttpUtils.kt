@@ -10,6 +10,12 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
+data class HttpResult(
+    val code: Int,
+    val body: String,
+    val retryAfterSeconds: Int?
+)
+
 object HttpUtils {
 
     const val HOST = "http://127.0.0.1"
@@ -22,6 +28,13 @@ object HttpUtils {
         withContext(Dispatchers.IO) {
             runCatching { doRequest(urlString, "GET", null, headers) }.getOrDefault("")
         }
+
+    suspend fun getWithStatus(
+        urlString: String,
+        headers: Map<String, String> = emptyMap()
+    ): HttpResult = withContext(Dispatchers.IO) {
+        requestWithStatus(urlString, "GET", headers)
+    }
 
     suspend fun postSuspend(
         urlString: String,
@@ -138,38 +151,75 @@ object HttpUtils {
     ): String {
         val boundary = "----WebKitFormBoundary${System.currentTimeMillis()}"
         val connection = URL(urlString).openConnection() as HttpURLConnection
-        connection.apply {
-            requestMethod = "POST"
-            connectTimeout = CONNECT_TIMEOUT
-            readTimeout = READ_TIMEOUT
-            setRequestProperty("User-Agent", USER_AGENT)
-            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            setRequestProperty("Accept", "application/json")
-            doOutput = true
-            doInput = true
-        }
-        connection.outputStream.use { os ->
-            params.forEach { (key, value) ->
-                os.write("--$boundary\r\n".toByteArray())
-                os.write("Content-Disposition: form-data; name=\"$key\"\r\n".toByteArray())
-                os.write("\r\n".toByteArray())
-                os.write("$value\r\n".toByteArray())
+        try {
+            connection.apply {
+                requestMethod = "POST"
+                connectTimeout = CONNECT_TIMEOUT
+                readTimeout = READ_TIMEOUT
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                setRequestProperty("Accept", "application/json")
+                doOutput = true
+                doInput = true
             }
-            os.write("--$boundary\r\n".toByteArray())
-            os.write("Content-Disposition: form-data; name=\"$fileFieldName\"; filename=\"${file.name}\"\r\n".toByteArray())
-            os.write("Content-Type: application/zip\r\n".toByteArray())
-            os.write("\r\n".toByteArray())
-            file.inputStream().use { fis -> fis.copyTo(os) }
-            os.write("\r\n".toByteArray())
-            os.write("--$boundary--\r\n".toByteArray())
-            os.flush()
+            connection.outputStream.use { os ->
+                params.forEach { (key, value) ->
+                    os.write("--$boundary\r\n".toByteArray())
+                    os.write("Content-Disposition: form-data; name=\"$key\"\r\n".toByteArray())
+                    os.write("\r\n".toByteArray())
+                    os.write("$value\r\n".toByteArray())
+                }
+                os.write("--$boundary\r\n".toByteArray())
+                os.write("Content-Disposition: form-data; name=\"$fileFieldName\"; filename=\"${file.name}\"\r\n".toByteArray())
+                os.write("Content-Type: application/zip\r\n".toByteArray())
+                os.write("\r\n".toByteArray())
+                file.inputStream().use { fis -> fis.copyTo(os) }
+                os.write("\r\n".toByteArray())
+                os.write("--$boundary--\r\n".toByteArray())
+                os.flush()
+            }
+            val responseCode = connection.responseCode
+            val stream =
+                if (responseCode in 200..299) connection.inputStream else connection.errorStream
+            return stream?.bufferedReader()?.use { it.readText() }
+                ?: "{\"success\":false,\"message\":\"请求失败: $responseCode\"}"
+        } finally {
+            connection.disconnect()
         }
-        val responseCode = connection.responseCode
-        val stream =
-            if (responseCode in 200..299) connection.inputStream else connection.errorStream
-        return stream?.bufferedReader()?.use { it.readText() }
-            ?: "{\"success\":false,\"message\":\"请求失败: $responseCode\"}"
     }
+
+    private fun requestWithStatus(
+        urlString: String,
+        method: String,
+        headers: Map<String, String>
+    ): HttpResult {
+        var connection: HttpURLConnection? = null
+        return try {
+            val conn = (URL(urlString).openConnection() as HttpURLConnection).also {
+                connection = it
+            }
+            conn.apply {
+                requestMethod = method
+                connectTimeout = CONNECT_TIMEOUT
+                readTimeout = READ_TIMEOUT
+                setRequestProperty("User-Agent", USER_AGENT)
+                instanceFollowRedirects = true
+                headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            val responseCode = conn.responseCode
+            val stream =
+                if (responseCode in 200..299) conn.inputStream else conn.errorStream
+            val responseBody = stream?.bufferedReader()?.use(BufferedReader::readText) ?: ""
+            HttpResult(responseCode, responseBody, conn.retryAfterSeconds())
+        } catch (_: Exception) {
+            HttpResult(0, "", null)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun HttpURLConnection.retryAfterSeconds(): Int? =
+        getHeaderField("Retry-After")?.trim()?.toIntOrNull()
 
     @Throws(Exception::class)
     private fun doRequest(

@@ -1,11 +1,10 @@
 package me.yxp.qfun.hook.purify
 
-import androidx.compose.runtime.Composable
 import me.yxp.qfun.annotation.HookCategory
 import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.conf.DrawerConfig
 import me.yxp.qfun.hook.base.BaseClickableHookItem
-import me.yxp.qfun.ui.pages.configs.SettingMeDrawerPage
+import me.yxp.qfun.hook.base.ConfigPresentation
 import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.reflect.clazz
@@ -23,6 +22,7 @@ object SettingMeDrawerCustom : BaseClickableHookItem<DrawerConfig>(DrawerConfig.
     override val isNeedRestart: Boolean = true
 
     override val defaultConfig = DrawerConfig()
+    override val configPresentation: ConfigPresentation = ConfigPresentation.SHEET
 
     private const val HIDE_PREDICATE = "com.tencent.mobileqq.activity.qqsettingme.utils.a"
 
@@ -77,11 +77,6 @@ object SettingMeDrawerCustom : BaseClickableHookItem<DrawerConfig>(DrawerConfig.
         }
 
         return null
-    }
-
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        SettingMeDrawerPage(config, ::updateConfig, onDismiss)
     }
 
 }

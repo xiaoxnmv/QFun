@@ -7,6 +7,7 @@ import bsh.classpath.BshLoaderManager
 import com.tencent.mobileqq.data.troop.TroopInfo
 import com.tencent.qqnt.kernelpublic.nativeinterface.Contact
 import kotlinx.coroutines.runBlocking
+import me.yxp.qfun.hook.api.OnJoinGroupApply
 import me.yxp.qfun.lifecycle.DynamicActivityRegistry
 import me.yxp.qfun.plugin.bean.ForbidInfo
 import me.yxp.qfun.plugin.bean.FriendInfo
@@ -31,7 +32,7 @@ class PluginMethod(private val compiler: PluginCompiler) {
     private val configPath = "${compiler.info.dirPath}/config/"
 
     @JvmOverloads
-    fun log(fileName: String = "log.txt", msg: String) {
+    fun log(fileName: String = "log.txt", msg: Any?) {
         FileUtils.writeText(File(compiler.info.dirPath, fileName), "$msg\n", true)
     }
 
@@ -56,7 +57,9 @@ class PluginMethod(private val compiler: PluginCompiler) {
     }
 
     fun loadJava(path: String) {
+        compiler.callback.clearMethodCache()
         runWithErrorHandle { compiler.interpreter.source(path) }
+        compiler.callback.clearMethodCache()
     }
 
     fun loadJar(path: String) {
@@ -150,6 +153,16 @@ class PluginMethod(private val compiler: PluginCompiler) {
     fun kickGroup(troopUin: String, uin: String, block: Boolean) {
         runWithErrorHandle { TroopTool.kickGroup(troopUin, uin, block) }
     }
+
+    fun approveJoinGroupApply(applyId: String): Boolean =
+        runWithErrorHandle(false) {
+            runBlocking { OnJoinGroupApply.operateJoinGroupApply(applyId, true, "") }
+        }
+
+    fun rejectJoinGroupApply(applyId: String, reason: String): Boolean =
+        runWithErrorHandle(false) {
+            runBlocking { OnJoinGroupApply.operateJoinGroupApply(applyId, false, reason) }
+        }
 
     fun sendPai(toUin: String, peerUin: String, chatType: Int) {
         runWithErrorHandle { MsgTool.sendPai(toUin, peerUin, chatType) }

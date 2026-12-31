@@ -1,24 +1,18 @@
 package me.yxp.qfun.utils.dexkit
 
+import android.app.Activity
 import android.content.Context
 import android.os.Bundle
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.sp
 import com.tencent.mobileqq.activity.SplashActivity
 import me.yxp.qfun.common.ModuleScope
 import me.yxp.qfun.generated.HookRegistry
-import me.yxp.qfun.ui.components.dialogs.CenterDialogContainerNoButton
-import me.yxp.qfun.ui.core.compatibility.QFunCenterDialog
-import me.yxp.qfun.ui.core.theme.QFunTheme
+import me.yxp.qfun.ui.host.HostUiBridge
+import me.yxp.qfun.ui.host.ProgressDialogHandle
 import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.json.MessageTool
 import me.yxp.qfun.utils.log.LogUtils
 import me.yxp.qfun.utils.qq.AppRestartUtils
+import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.qq.MsgTool
 import me.yxp.qfun.utils.reflect.TAG
 import org.luckypray.dexkit.DexKitBridge
@@ -29,11 +23,15 @@ import java.lang.reflect.Method
 
 object DexKitFinder {
 
-    private var progressText by mutableStateOf("准备开始查找...")
-
     fun doFind() {
         System.loadLibrary("dexkit")
         showFindDialog()
+    }
+
+    fun doFindManually(activity: Activity) {
+        System.loadLibrary("dexkit")
+        val dialog = HostUiBridge.showProgress(activity, "查找方法中", "准备开始查找...")
+        startFind(activity, dialog)
     }
 
     @Suppress("DEPRECATION")
@@ -42,57 +40,55 @@ object DexKitFinder {
             .getDeclaredMethod("doOnCreate", Bundle::class.java)
             .hookAfter {
                 val context = it.thisObject as Context
-
-                QFunCenterDialog(context) {
-                    CenterDialogContainerNoButton(title = "查找方法中") {
-                        val colors = QFunTheme.colors
-                        Text(
-                            text = progressText,
-                            fontSize = 15.sp,
-                            color = colors.textSecondary,
-                            lineHeight = 22.sp,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }.apply {
-                    setCanceledOnTouchOutside(false)
-                    setCancelable(false)
-                    show()
-                }
-
-                startFind(context)
+                val dialog = HostUiBridge.showProgress(context, "查找方法中", "准备开始查找...")
+                startFind(context, dialog)
             }
     }
 
-    private fun startFind(context: Context) {
+    private fun startFind(context: Context, dialog: ProgressDialogHandle) {
         ModuleScope.launchIO(TAG) {
+            DexKitCache.cacheMap.clear()
             val tasks = HookRegistry.hookItems.filterIsInstance<DexKitTask>().toMutableList()
             tasks.apply {
                 add(MsgTool)
                 add(MessageTool)
             }
 
-            val sourceDir = context.applicationInfo.sourceDir
-            DexKitBridge.create(sourceDir).use { bridge ->
-                tasks.forEach { task ->
-                    runCatching {
-                        task.getQueryMap().forEach { (name, query) ->
-                            val tip = "${task.TAG}->$name"
-                            progressText = tip
-                            when (query) {
-                                is FindClass -> bridge.findClass(query).singleOrNull()?.let {
-                                    DexKitCache.cacheMap[tip] = it.descriptor
-                                }
+            val allQueries = tasks.flatMap { task ->
+                runCatching {
+                    task.getQueryMap().entries.map { (name, query) -> Triple(task, name, query) }
+                }.onFailure {
+                    LogUtils.e(task.TAG, it)
+                }.getOrDefault(emptyList())
+            }
+            val total = allQueries.size
+            var completed = 0
+            var matched = 0
+            dialog.updateProgress(0, total, "正在初始化索引...", 0)
 
-                                is FindMethod -> bridge.findMethod(query).singleOrNull()?.let {
-                                    DexKitCache.cacheMap[tip] = it.descriptor
-                                }
+            val sourceDir = HostInfo.hostContext.applicationInfo.sourceDir
+            DexKitBridge.create(sourceDir).use { bridge ->
+                allQueries.forEach { (task, name, query) ->
+                    val tip = "${task.TAG}->$name"
+                    dialog.updateProgress(completed, total, tip, matched)
+                    runCatching {
+                        when (query) {
+                            is FindClass -> bridge.findClass(query).singleOrNull()?.let {
+                                DexKitCache.cacheMap[tip] = it.descriptor
+                                matched += 1
+                            }
+
+                            is FindMethod -> bridge.findMethod(query).singleOrNull()?.let {
+                                DexKitCache.cacheMap[tip] = it.descriptor
+                                matched += 1
                             }
                         }
                     }.onFailure { LogUtils.e(task.TAG, it) }
+                    completed += 1
+                    dialog.updateProgress(completed, total, tip, matched)
                 }
             }
-            progressText = "查找完成，保存并重启应用"
+            dialog.updateProgress(total, total, "查找完成，保存并重启应用", matched)
             DexKitCache.saveCache()
             ModuleScope.launchMain {
                 AppRestartUtils.restartApp(context)

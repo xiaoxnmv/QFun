@@ -1,6 +1,7 @@
 package me.yxp.qfun.utils.io
 
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -23,15 +24,28 @@ object FileUtils {
     }
 
     fun writeText(file: File, text: String, append: Boolean = false): Boolean {
-        if (!ensureFile(file)) return false
-        return runCatching {
-            if (append) {
-                file.appendText(text, Charsets.UTF_8)
-            } else {
+        if (!append) {
+            if (!ensureFile(file)) return false
+            return runCatching {
                 file.writeText(text, Charsets.UTF_8)
-            }
+                true
+            }.getOrElse { false }
+        }
+        return try {
+            file.appendText(text, Charsets.UTF_8)
             true
-        }.getOrElse { false }
+        } catch (_: FileNotFoundException) {
+            val parent = file.parentFile ?: return false
+            if (parent.exists() || !ensureDir(parent)) return false
+            runCatching {
+                file.appendText(text, Charsets.UTF_8)
+                true
+            }.getOrElse { false }
+        } catch (_: IOException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     fun readText(file: File): String? {
@@ -89,7 +103,7 @@ object FileUtils {
 
         return runCatching {
             ZipOutputStream(destZip.outputStream().buffered()).use { zos ->
-                val baseDir = if (src.isDirectory) src.parentFile else src.parentFile
+                val baseDir = src.parentFile
                 src.walkTopDown().forEach { file ->
                     if (file.isFile) {
                         val relativePath = file.relativeTo(baseDir ?: file).path
@@ -114,11 +128,20 @@ object FileUtils {
         ensureDir(destDir)
 
         return runCatching {
+            val destCanonicalPath = destDir.canonicalPath
+            val destCanonicalPrefix = if (destCanonicalPath.endsWith(File.separator)) {
+                destCanonicalPath
+            } else {
+                destCanonicalPath + File.separator
+            }
             ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
                 var entry = zis.nextEntry
                 while (entry != null) {
                     val newFile = File(destDir, entry.name)
-                    if (!newFile.canonicalPath.startsWith(destDir.canonicalPath)) {
+                    val entryCanonicalPath = newFile.canonicalPath
+                    if (entryCanonicalPath != destCanonicalPath &&
+                        !entryCanonicalPath.startsWith(destCanonicalPrefix)
+                    ) {
                         throw SecurityException("Zip Slip vulnerability detected: ${entry.name}")
                     }
                     if (entry.isDirectory) {

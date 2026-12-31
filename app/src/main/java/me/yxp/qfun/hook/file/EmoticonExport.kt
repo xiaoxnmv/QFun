@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Drawable
 import android.util.Log
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
@@ -18,7 +17,7 @@ import me.yxp.qfun.annotation.HookItemAnnotation
 import me.yxp.qfun.common.ModuleScope
 import me.yxp.qfun.conf.EmoticonExportConfig
 import me.yxp.qfun.hook.base.BaseClickableHookItem
-import me.yxp.qfun.ui.pages.configs.EmoticonExportPage
+import me.yxp.qfun.hook.base.ConfigPresentation
 import me.yxp.qfun.utils.log.LogUtils
 import me.yxp.qfun.utils.qq.HostInfo
 import me.yxp.qfun.utils.qq.QQCurrentEnv
@@ -43,6 +42,7 @@ data class EmoticonLoadResult(val items: List<Any>, val error: String?)
 object EmoticonExport : BaseClickableHookItem<EmoticonExportConfig>(EmoticonExportConfig.serializer()) {
 
     override val defaultConfig = EmoticonExportConfig()
+    override val configPresentation: ConfigPresentation = ConfigPresentation.PAGE
 
     private const val FAV_UTILS = "com.tencent.mobileqq.emoticon.api.IFavEmoticonUtils"
 
@@ -268,11 +268,6 @@ object EmoticonExport : BaseClickableHookItem<EmoticonExportConfig>(EmoticonExpo
     private fun report(title: String, t: Throwable) {
         LogUtils.d("[收藏表情] $title 出错：\n${Log.getStackTraceString(t)}")
         runCatching { LogUtils.e(this, t) }
-    }
-
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        EmoticonExportPage(config, ::updateConfig, onDismiss)
     }
 
 }

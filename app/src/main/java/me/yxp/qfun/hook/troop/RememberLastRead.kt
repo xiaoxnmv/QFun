@@ -1,7 +1,6 @@
 package me.yxp.qfun.hook.troop
 
 import android.widget.FrameLayout
-import androidx.compose.runtime.Composable
 import com.tencent.mvi.base.route.MsgIntent
 import com.tencent.qqnt.aio.activity.AIODelegate
 import com.tencent.qqnt.kernel.nativeinterface.MsgRecord
@@ -13,8 +12,8 @@ import me.yxp.qfun.common.ModuleScope
 import me.yxp.qfun.conf.RememberLastReadConfig
 import me.yxp.qfun.hook.api.AIOViewUpdateListener
 import me.yxp.qfun.hook.base.BaseClickableHookItem
+import me.yxp.qfun.hook.base.ConfigPresentation
 import me.yxp.qfun.plugin.view.PluginViewLoader
-import me.yxp.qfun.ui.pages.configs.RememberLastReadPage
 import me.yxp.qfun.utils.hook.hookAfter
 import me.yxp.qfun.utils.io.ObjectStore
 import me.yxp.qfun.utils.qq.QQCurrentEnv
@@ -35,6 +34,7 @@ object RememberLastRead :
     AIOViewUpdateListener {
 
     override val defaultConfig = RememberLastReadConfig()
+    override val configPresentation: ConfigPresentation = ConfigPresentation.SHEET
 
     private lateinit var sendIntent: Method
     private lateinit var cotr: Constructor<*>
@@ -151,11 +151,6 @@ object RememberLastRead :
     private fun isFromHistory(): Boolean {
         val intent = QQCurrentEnv.activity?.intent ?: return false
         return intent.getStringExtra("preAct") == "NTChatHistoryActivity"
-    }
-
-    @Composable
-    override fun ConfigContent(onDismiss: () -> Unit) {
-        RememberLastReadPage(config, ::updateConfig, onDismiss)
     }
 
 }
