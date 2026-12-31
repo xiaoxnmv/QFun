@@ -1,6 +1,7 @@
 package me.yxp.qfun.hook.social
 
 import android.app.KeyguardManager
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -178,7 +179,32 @@ object DndNotifyRules {
         "RECEIVE", "ASSISTANT", "SHIELD" -> true
         else -> null
     }
+
+    fun shouldAttemptBypass(globalDnd: Boolean, chatMuted: Boolean?): Boolean =
+        globalDnd || chatMuted == true
+
+    fun shouldRecordNativeNotify(shown: Boolean?): Boolean = shown == true
+
+    /**
+     * Matches Android NotificationManager interruption filters:
+     * 0 = INTERRUPTION_FILTER_UNKNOWN, 1 = INTERRUPTION_FILTER_ALL,
+     * 2/3/4 = PRIORITY / NONE / ALARMS (system DND active).
+     */
+    fun isSystemDndFilter(interruptionFilter: Int): Boolean =
+        interruptionFilter != 0 && interruptionFilter != 1
 }
+
+/**
+ * Runtime status snapshot rendered inside DndNotifyConfigPage.
+ */
+data class DndNotifyDiagnostics(
+    val hookEnabled: Boolean,
+    val notificationPermissionGranted: Boolean,
+    val qqDndEnabled: Boolean,
+    val systemDndEnabled: Boolean,
+    val systemDndPolicyGranted: Boolean,
+    val nativeGroupApiSupported: Boolean
+)
 
 /**
  * Thread-safe deduplication and per-conversation cooldown tracker.
@@ -215,7 +241,7 @@ class DndNotifyCooldownTracker(
         if (peerUin.isEmpty()) return false
         if (msgSeq > 0L) {
             val exactTs = nativeNotifiedKeys["$chatType:$peerUin:$msgSeq"]
-            if (exactTs != null && now - exactTs <= windowMs) return true
+            return exactTs != null && now - exactTs <= windowMs
         }
         val convTs = nativeNotifiedConv["$chatType:$peerUin"]
         return convTs != null && now - convTs <= windowMs
@@ -614,6 +640,8 @@ object DndNotifyBypass :
     private const val SETTING_QAGENT_API = "com.tencent.mobileqq.setting.api.ISettingQAgentApi"
     private const val SETTING_CLONE_UTIL = "com.tencent.mobileqq.msf.sdk.SettingCloneUtil"
     private const val NET_CONN_INFO_CENTER = "com.tencent.mobileqq.msf.core.NetConnInfoCenter"
+    private const val MSG_NOTIFY_ITEM_CLASS = "com.tencent.qqnt.kernel.nativeinterface.MsgNotifyItem"
+    private const val NOTIFICATION_COMMON_INFO_CLASS = "com.tencent.qqnt.kernel.nativeinterface.NotificationCommonInfo"
     private const val DND_SP_TAG = "no_disturb_mode"
     private const val DND_SP_KEY = "qqsetting_nodisturb_mode_key"
 
@@ -628,32 +656,47 @@ object DndNotifyBypass :
     @Volatile
     private var friendMuteCacheTimeMs: Long = 0L
 
-    private var nativeNotifyHookMethod: Method? = null
+    @Volatile
+    private var cachedShownField: Pair<Class<*>, java.lang.reflect.Field>? = null
+
+    private var nativeRecentNotifyMethod: Method? = null
+    private var nativeMsgNotifyMethod: Method? = null
     private var aioShowMethod: Method? = null
     private var aioHideMethod: Method? = null
 
     override fun onInit(): Boolean {
         if (!HostInfo.isQQ && !HostInfo.isTIM) return false
-        nativeNotifyHookMethod = NotificationFacade::class.java.findMethodOrNull {
-            returnType = void
-            paramTypes(
-                AppRuntime::class.java,
-                RecentContactInfo::class.java,
-                null,
-                boolean
-            )
-        }
+        val commonInfoClass = ClassUtils.loadClassOrNull(NOTIFICATION_COMMON_INFO_CLASS)
+        val msgNotifyItemClass = ClassUtils.loadClassOrNull(MSG_NOTIFY_ITEM_CLASS)
+        nativeRecentNotifyMethod = findNativeRecentNotifyMethod(commonInfoClass)
+        nativeMsgNotifyMethod = findNativeMsgNotifyMethod(msgNotifyItemClass)
         aioShowMethod = runCatching { AIODelegate::class.java.getDeclaredMethod("show") }.getOrNull()
         aioHideMethod = runCatching { AIODelegate::class.java.getDeclaredMethod("hide") }.getOrNull()
+        LogUtils.d(
+            "DndNotifyBypass: recentNotifyHook=${nativeRecentNotifyMethod != null}, " +
+                "msgNotifyHook=${nativeMsgNotifyMethod != null}, " +
+                "aioShow=${aioShowMethod != null}, aioHide=${aioHideMethod != null}"
+        )
         return super.onInit()
     }
 
     override fun onHook() {
-        nativeNotifyHookMethod?.hookAfter(this) { param ->
-            val info = param.args.getOrNull(1) as? RecentContactInfo ?: return@hookAfter
+        nativeRecentNotifyMethod?.hookAfter(this) { param ->
+            if (!DndNotifyRules.shouldRecordNativeNotify(readNativeNotifyShown(param.result))) return@hookAfter
+            val info = param.args.getOrNull(2) as? RecentContactInfo ?: return@hookAfter
             val peerUin = info.peerUin.toString()
-            val chatType = (info.javaClass.findFieldOrNull { name = "chatType" }?.apply { isAccessible = true }?.get(info) as? Int) ?: 0
-            val msgSeq = (info.javaClass.findFieldOrNull { name = "msgSeq" }?.apply { isAccessible = true }?.get(info) as? Long) ?: 0L
+            val chatType = (readObjectField(info, "chatType") as? Int) ?: 0
+            val msgSeq = (readObjectField(info, "msgSeq") as? Long) ?: 0L
+            cooldownTracker.recordNativeNotification(chatType, peerUin, msgSeq)
+        }
+
+        nativeMsgNotifyMethod?.hookAfter(this) { param ->
+            if (!DndNotifyRules.shouldRecordNativeNotify(readNativeNotifyShown(param.result))) return@hookAfter
+            val item = param.args.getOrNull(2) ?: return@hookAfter
+            val msgInfo = readObjectField(item, "msgInfo") ?: return@hookAfter
+            val peerUin = (readObjectField(msgInfo, "peerUin") as? Long)?.toString().orEmpty()
+            val chatType = (readObjectField(msgInfo, "chatType") as? Int) ?: 0
+            val msgSeq = (readObjectField(msgInfo, "msgSeq") as? Long) ?: 0L
             cooldownTracker.recordNativeNotification(chatType, peerUin, msgSeq)
         }
 
@@ -667,18 +710,51 @@ object DndNotifyBypass :
         }
     }
 
+    fun readDiagnostics(context: Context? = null): DndNotifyDiagnostics {
+        val ctx = context ?: runCatching { HostInfo.hostContext }.getOrNull()
+        val notifGranted = ctx?.let {
+            runCatching { NotificationManagerCompat.from(it).areNotificationsEnabled() }.getOrDefault(false)
+        } ?: false
+        val nm = ctx?.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val sysDnd = nm?.let {
+            runCatching { DndNotifyRules.isSystemDndFilter(it.currentInterruptionFilter) }.getOrDefault(false)
+        } ?: false
+        val sysPolicyGranted = nm?.let {
+            runCatching { it.isNotificationPolicyAccessGranted }.getOrDefault(false)
+        } ?: false
+        return DndNotifyDiagnostics(
+            hookEnabled = isEnable,
+            notificationPermissionGranted = notifGranted,
+            qqDndEnabled = isQqDndEnabled(),
+            systemDndEnabled = sysDnd,
+            systemDndPolicyGranted = sysPolicyGranted,
+            nativeGroupApiSupported = runCatching { NativeGroupImportantNotify.isSupported() }.getOrDefault(false)
+        )
+    }
+
     override fun onReceive(msgRecord: MsgRecord) {
         if (!isEnable) return
         val meta = extractMeta(msgRecord) ?: return
         val matchReason = DndNotifyRules.match(meta, config) ?: return
 
-        val globalDnd = isGlobalDndEnabled()
+        val qqDnd = isQqDndEnabled()
+        val systemDnd = isSystemDndEnabled()
+        val globalDnd = qqDnd || systemDnd
         val chatMuted = isChatMuted(meta.chatType, meta.peerUid, meta.peerUin)
-        if (!globalDnd && chatMuted != true) {
+        if (!DndNotifyRules.shouldAttemptBypass(globalDnd, chatMuted)) {
+            LogUtils.d(
+                "DndNotifyBypass: skip(not dnd/muted) chat=${meta.chatType}:${meta.peerUin} " +
+                    "qqDnd=$qqDnd sysDnd=$systemDnd chatMuted=$chatMuted reason=${matchReason.name}"
+            )
             return
         }
 
-        if (shouldSilenceNow(meta)) return
+        if (shouldSilenceNow(meta)) {
+            LogUtils.d(
+                "DndNotifyBypass: skip(active chat) chat=${meta.chatType}:${meta.peerUin} reason=${matchReason.name}"
+            )
+            return
+        }
 
         ModuleScope.launchIO("DndNotifyBypass") {
             delay(NATIVE_NOTIFY_GRACE_MS)
@@ -686,9 +762,17 @@ object DndNotifyBypass :
             if (cooldownTracker.wasRecentlyNativeNotified(meta.chatType, meta.peerUin, meta.msgSeq) ||
                 cooldownTracker.wasRecentlyNativeNotified(0, meta.peerUin, meta.msgSeq)
             ) {
+                LogUtils.d(
+                    "DndNotifyBypass: skip(native notified) chat=${meta.chatType}:${meta.peerUin} seq=${meta.msgSeq}"
+                )
                 return@launchIO
             }
-            if (shouldSilenceNow(meta)) return@launchIO
+            if (shouldSilenceNow(meta)) {
+                LogUtils.d(
+                    "DndNotifyBypass: skip(active chat after grace) chat=${meta.chatType}:${meta.peerUin}"
+                )
+                return@launchIO
+            }
             val slotAcquired = cooldownTracker.tryAcquireAlertSlot(
                 chatType = meta.chatType,
                 peerUid = meta.peerUid,
@@ -697,7 +781,12 @@ object DndNotifyBypass :
                 msgSeq = meta.msgSeq,
                 cooldownSeconds = config.cooldownSeconds
             )
-            if (!slotAcquired) return@launchIO
+            if (!slotAcquired) {
+                LogUtils.d(
+                    "DndNotifyBypass: skip(cooldown/dedup) chat=${meta.chatType}:${meta.peerUin} seq=${meta.msgSeq}"
+                )
+                return@launchIO
+            }
             postHighPriorityNotification(meta, matchReason)
         }
     }
@@ -729,7 +818,10 @@ object DndNotifyBypass :
             val context = HostInfo.hostContext
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
-            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                LogUtils.d("DndNotifyBypass: skip(POST_NOTIFICATIONS disabled) chat=${meta.chatType}:${meta.peerUin}")
+                return
+            }
 
             val channelId = ensureChannel(manager, config.enableSound, config.enableVibrate)
             val title = when (meta.chatType) {
@@ -758,6 +850,8 @@ object DndNotifyBypass :
                 .setSubText(reason.label)
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOnlyAlertOnce(false)
                 .setAutoCancel(true)
                 .setWhen(System.currentTimeMillis())
                 .setContentIntent(pendingIntent)
@@ -778,6 +872,10 @@ object DndNotifyBypass :
             }
 
             manager.notify(notifyId, builder.build())
+            LogUtils.d(
+                "DndNotifyBypass: posted id=$notifyId ch=$channelId chat=${meta.chatType}:${meta.peerUin} " +
+                    "seq=${meta.msgSeq} reason=${reason.name}"
+            )
         }.onFailure { err ->
             LogUtils.e(this, err)
         }
@@ -807,6 +905,10 @@ object DndNotifyBypass :
             ).apply {
                 description = "QFun 在 QQ 勿扰或免打扰模式下放行的指定重要消息通知"
                 enableVibration(vibrate)
+                enableLights(true)
+                setShowBadge(true)
+                setBypassDnd(true)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 if (!sound) {
                     setSound(null, null)
                 }
@@ -968,7 +1070,61 @@ object DndNotifyBypass :
         return if (text.isEmpty()) "[新消息]" else text.take(120)
     }
 
-    private fun isGlobalDndEnabled(): Boolean {
+    private fun findNativeRecentNotifyMethod(commonInfoClass: Class<*>?): Method? {
+        if (commonInfoClass == null) return null
+        return NotificationFacade::class.java.declaredMethods.firstOrNull { method ->
+            java.lang.reflect.Modifier.isStatic(method.modifiers) &&
+                method.parameterCount >= 5 &&
+                method.parameterTypes[0] == NotificationFacade::class.java &&
+                method.parameterTypes[1] == AppRuntime::class.java &&
+                method.parameterTypes[2] == RecentContactInfo::class.java &&
+                method.parameterTypes[3] == commonInfoClass &&
+                method.parameterTypes[4] == Boolean::class.javaPrimitiveType
+        }?.apply { isAccessible = true }
+    }
+
+    private fun findNativeMsgNotifyMethod(msgNotifyItemClass: Class<*>?): Method? {
+        if (msgNotifyItemClass == null) return null
+        return NotificationFacade::class.java.declaredMethods.firstOrNull { method ->
+            java.lang.reflect.Modifier.isStatic(method.modifiers) &&
+                method.parameterCount >= 4 &&
+                method.parameterTypes[0] == NotificationFacade::class.java &&
+                method.parameterTypes[1] == AppRuntime::class.java &&
+                method.parameterTypes[2] == msgNotifyItemClass &&
+                method.parameterTypes[3] == Boolean::class.javaPrimitiveType
+        }?.apply { isAccessible = true }
+    }
+
+    private fun readNativeNotifyShown(result: Any?): Boolean? {
+        if (result == null) return null
+        val cls = result.javaClass
+        val cached = cachedShownField
+        val field = if (cached != null && cached.first === cls) {
+            cached.second
+        } else {
+            val found = cls.declaredFields.singleOrNull {
+                !java.lang.reflect.Modifier.isStatic(it.modifiers) &&
+                    it.type == Boolean::class.javaPrimitiveType
+            }?.apply { isAccessible = true } ?: return null
+            cachedShownField = cls to found
+            found
+        }
+        return runCatching { field.getBoolean(result) }.getOrNull()
+    }
+
+    private fun readObjectField(target: Any, fieldName: String): Any? {
+        val field = target.javaClass.findFieldOrNull { name = fieldName } ?: return null
+        field.isAccessible = true
+        return runCatching { field.get(target) }.getOrNull()
+    }
+
+    private fun isSystemDndEnabled(): Boolean = runCatching {
+        val nm = HostInfo.hostContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return@runCatching false
+        DndNotifyRules.isSystemDndFilter(nm.currentInterruptionFilter)
+    }.getOrDefault(false)
+
+    private fun isQqDndEnabled(): Boolean {
         // Primary: un-obfuscated QRoute ISettingQAgentApi (verified in 9.3.65 & 9.5.5)
         val fromQAgent = runCatching {
             val apiClass = ClassUtils.loadClassOrNull(SETTING_QAGENT_API) ?: return@runCatching null

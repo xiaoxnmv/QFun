@@ -16,15 +16,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yxp.qfun.conf.DndNotifyConfig
+import me.yxp.qfun.hook.social.DndNotifyBypass
 import me.yxp.qfun.hook.social.DndNotifyRules
 import me.yxp.qfun.hook.social.ImportantNotifySubSwitch
 import me.yxp.qfun.hook.social.NativeGroupImportantNotify
+import me.yxp.qfun.utils.log.LogUtils
 import me.yxp.qfun.ui.designsystem.components.lists.ActionRow
 import me.yxp.qfun.ui.designsystem.components.lists.InputRow
 import me.yxp.qfun.ui.designsystem.components.lists.QFunSection
@@ -60,6 +63,24 @@ fun DndNotifyConfigPage(
 ) {
     val scope = rememberCoroutineScope()
     val colors = QFunTheme.colors
+    val context = LocalContext.current
+    val diagnostics = remember(currentConfig) { DndNotifyBypass.readDiagnostics(context) }
+    val diagnosticsFooter = remember(diagnostics) {
+        buildString {
+            append(if (diagnostics.hookEnabled) "模块开关：已开启" else "模块开关：未开启（请先在功能列表打开右侧开关）")
+            append(" · ")
+            append(if (diagnostics.notificationPermissionGranted) "系统通知权限：已授权" else "系统通知权限：未授权")
+            append('\n')
+            append(if (diagnostics.qqDndEnabled) "QQ 勿扰：开启" else "QQ 勿扰：关闭")
+            append(" · ")
+            append(if (diagnostics.systemDndEnabled) "系统勿扰：开启" else "系统勿扰：关闭")
+            if (diagnostics.systemDndEnabled && !diagnostics.systemDndPolicyGranted) {
+                append("（未授予免打扰权限，横幅可能被系统静音）")
+            }
+            append(" · ")
+            append(if (diagnostics.nativeGroupApiSupported) "群原生接口：可用" else "群原生接口：未就绪")
+        }
+    }
 
     // Priority 1: QQ native group "重要消息仍然通知" batch controls
     var nativeTargetGroups by remember(currentConfig) { mutableStateOf(currentConfig.nativeImportantTargetGroups) }
@@ -244,7 +265,7 @@ fun DndNotifyConfigPage(
         // Priority 1: QQ native "重要消息仍然通知" batch control
         QFunSection(
             title = "群自带「重要消息仍然通知」批量控制",
-            footer = batchStatusText ?: "直接调用 QQ 原生 NT 内核接口落盘，需在 QQ 宿主内打开此页面执行。"
+            footer = batchStatusText ?: diagnosticsFooter
         ) {
             ActionRow(
                 title = "目标群聊",
@@ -503,10 +524,12 @@ private fun MultiContactSelectorSheet(
 ) {
     var items by remember { mutableStateOf<List<SelectionOption>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var selected by remember(currentSelection) { mutableStateOf(currentSelection) }
 
     LaunchedEffect(isGroup) {
-        val loaded = withContext(Dispatchers.IO) {
+        loadError = null
+        val result = withContext(Dispatchers.IO) {
             runCatching {
                 if (isGroup) {
                     TroopTool.getGroupList().map {
@@ -521,9 +544,12 @@ private fun MultiContactSelectorSheet(
                         )
                     }
                 }.sortedByDescending { it.id in currentSelection }
-            }.getOrDefault(emptyList())
+            }.onFailure { err ->
+                LogUtils.e("DndNotifyConfigPage", err)
+            }
         }
-        items = loaded
+        items = result.getOrDefault(emptyList())
+        loadError = result.exceptionOrNull()?.message
         isLoading = false
     }
 
@@ -545,6 +571,15 @@ private fun MultiContactSelectorSheet(
             )
         }
     ) {
+        val errorText = loadError
+        if (errorText != null) {
+            Text(
+                text = "加载列表失败：$errorText",
+                style = QFunTheme.typography.bodySmall,
+                color = QFunTheme.colors.textSecondary,
+                modifier = Modifier.padding(bottom = 8.dp)
+            )
+        }
         QFunMultiSelectorBody(
             items = items,
             isLoading = isLoading,

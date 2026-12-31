@@ -192,11 +192,34 @@ class DndNotifyBypassTest {
         var clock = 10_000L
         val tracker = DndNotifyCooldownTracker { clock }
         tracker.recordNativeNotification(2, "10001", 500L)
+        // Exact message match is deduplicated inside the window.
         assertTrue(tracker.wasRecentlyNativeNotified(2, "10001", 500L))
-        assertTrue(tracker.wasRecentlyNativeNotified(2, "10001", 501L))
+        // Different message seq in the same group must NOT be suppressed by seq=500.
+        assertFalse(tracker.wasRecentlyNativeNotified(2, "10001", 501L))
         assertFalse(tracker.wasRecentlyNativeNotified(2, "20002", 500L))
+        // When msgSeq is unknown (<= 0), conversation-level fallback still deduplicates.
+        assertTrue(tracker.wasRecentlyNativeNotified(2, "10001", 0L))
         clock += DndNotifyCooldownTracker.NATIVE_DEDUP_WINDOW_MS + 1L
         assertFalse(tracker.wasRecentlyNativeNotified(2, "10001", 500L))
+        assertFalse(tracker.wasRecentlyNativeNotified(2, "10001", 0L))
+    }
+
+    @Test
+    fun bypassDecisionAndNativeNotifyRecordGuards() {
+        assertTrue(DndNotifyRules.shouldAttemptBypass(globalDnd = true, chatMuted = false))
+        assertTrue(DndNotifyRules.shouldAttemptBypass(globalDnd = false, chatMuted = true))
+        assertFalse(DndNotifyRules.shouldAttemptBypass(globalDnd = false, chatMuted = false))
+        assertFalse(DndNotifyRules.shouldAttemptBypass(globalDnd = false, chatMuted = null))
+
+        assertTrue(DndNotifyRules.shouldRecordNativeNotify(true))
+        assertFalse(DndNotifyRules.shouldRecordNativeNotify(false))
+        assertFalse(DndNotifyRules.shouldRecordNativeNotify(null))
+
+        assertFalse(DndNotifyRules.isSystemDndFilter(0)) // INTERRUPTION_FILTER_UNKNOWN
+        assertFalse(DndNotifyRules.isSystemDndFilter(1)) // INTERRUPTION_FILTER_ALL
+        assertTrue(DndNotifyRules.isSystemDndFilter(2))  // INTERRUPTION_FILTER_PRIORITY
+        assertTrue(DndNotifyRules.isSystemDndFilter(3))  // INTERRUPTION_FILTER_NONE
+        assertTrue(DndNotifyRules.isSystemDndFilter(4))  // INTERRUPTION_FILTER_ALARMS
     }
 
     @Test

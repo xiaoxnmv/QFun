@@ -52,11 +52,13 @@ object OnReceiveMsg : BaseApiHookItem<ReceiveMsgListener>(), DexKitTask {
             name = "onRecvMsg"
         }.hookAfter(this) { param ->
 
-            val msgRecords = param.args[0] as ArrayList<MsgRecord>
+            val msgRecords = param.args[0] as? ArrayList<MsgRecord> ?: return@hookAfter
+            if (msgRecords.isEmpty()) return@hookAfter
 
-            if (msgRecords[0].elements.isEmpty()) return@hookAfter
-
-            forEachChecked { it.onReceive(msgRecords[0]) }
+            for (msgRecord in msgRecords) {
+                if (msgRecord.elements.isEmpty()) continue
+                forEachChecked { it.onReceive(msgRecord) }
+            }
         }
     }
 
