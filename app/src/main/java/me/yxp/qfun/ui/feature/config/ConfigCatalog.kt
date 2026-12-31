@@ -15,6 +15,7 @@ import me.yxp.qfun.hook.purify.MessageMenuCustom
 import me.yxp.qfun.hook.purify.SettingMeDrawerCustom
 import me.yxp.qfun.hook.purify.ShortcutBarCustom
 import me.yxp.qfun.hook.social.AutoKeepSpark
+import me.yxp.qfun.hook.social.DndNotifyBypass
 import me.yxp.qfun.hook.troop.AntiAtAll
 import me.yxp.qfun.hook.troop.AutoGroupClockIn
 import me.yxp.qfun.hook.troop.RememberLastRead
@@ -28,6 +29,7 @@ import me.yxp.qfun.ui.feature.config.overlays.SettingMeDrawerConfigSheet
 import me.yxp.qfun.ui.feature.config.overlays.ShortcutBarConfigSheet
 import me.yxp.qfun.ui.feature.config.pages.AdBlockConfigPage
 import me.yxp.qfun.ui.feature.config.pages.AutoKeepSparkConfigPage
+import me.yxp.qfun.ui.feature.config.pages.DndNotifyConfigPage
 import me.yxp.qfun.ui.feature.config.pages.EmoticonExportConfigPage
 import me.yxp.qfun.ui.feature.config.pages.MessageMenuConfigPage
 import me.yxp.qfun.ui.feature.config.pages.RepeatMsgConfigPage
@@ -64,6 +66,16 @@ object ConfigCatalog {
                     currentConfig = AutoKeepSpark.config,
                     onSave = {
                         AutoKeepSpark.updateConfig(it)
+                        onClose()
+                    },
+                    onBack = onClose
+                )
+            },
+            Entry(DndNotifyBypass) { _, onClose ->
+                DndNotifyConfigPage(
+                    currentConfig = DndNotifyBypass.config,
+                    onSave = {
+                        DndNotifyBypass.updateConfig(it)
                         onClose()
                     },
                     onBack = onClose
